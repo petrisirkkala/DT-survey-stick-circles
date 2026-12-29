@@ -1,5 +1,5 @@
 #define NOMINMAX
-#include "survey_data.h"
+#include "grade_lines.h"
 #include "paper.h"
 #include <algorithm>
 #include <atomic>
@@ -15,15 +15,14 @@ struct Area {unsigned mode,next; const Row* rows; size_t count,capacity;};
 struct Block {const unsigned* indices; size_t count,capacity;};
 static_assert(sizeof(Row)==24 && sizeof(Area)==32 && sizeof(Block)==24);
 
-// Only called from the simulation tick for build 8bc760ee0dcf.
+// Read scalar fields only during a live callback for build 8bc760ee0dcf.
 template<class T> T field(uintptr_t site, size_t offset) {
     T value;
     std::memcpy(&value,reinterpret_cast<const void*>(site+offset),sizeof(T));
     return value;
 }
 
-// The tick and frame callbacks may run on different threads. No engine
-// pointers from a tick are dereferenced by the UI.
+// Only copied survey data crosses from the simulation to the input callback.
 SRWLOCK guard=SRWLOCK_INIT;
 Survey published{}, working{};
 std::atomic<unsigned> ticks{0};
@@ -117,6 +116,7 @@ void survey(uintptr_t site) {
     }
 }
 #include "preview.h"
+#include "native.h"
 }
 BOOL WINAPI DllMain(HINSTANCE,DWORD reason,LPVOID) {
     if(reason==DLL_PROCESS_ATTACH) {
@@ -124,8 +124,13 @@ BOOL WINAPI DllMain(HINSTANCE,DWORD reason,LPVOID) {
         if(api && api->version>=5 && api->engine && api->game_id &&
            !std::strcmp(api->game_id,"8bc760ee0dcf") &&
            api->Subscribe(mod,ML_TICK,reinterpret_cast<void*>(&survey)) &&
-           api->Subscribe(mod,ML_FRAME,reinterpret_cast<void*>(&frame)))
-            api->Log(mod,"0.2.1 Space guides ready");
+           api->Subscribe(mod,ML_FRAME,reinterpret_cast<void*>(&frame))) {
+            if(installNative()) api->Log(mod,"0.3.0 native grade guides ready");
+            else {
+                fault=true;
+                api->Log(mod,"Native grade hook unavailable. Guides disabled.");
+            }
+        }
     }
     return TRUE;
 }

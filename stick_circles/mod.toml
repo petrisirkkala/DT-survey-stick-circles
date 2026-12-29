@@ -1,6 +1,6 @@
 name = "Survey Stick Circles"
-version = "0.2.1"
-description = "Space toggles 1 m and 2 m guides for the stick being edited"
+version = "0.3.0"
+description = "Space toggles native 1 m and 2 m grade lines for the stick being edited. Restart after updates."
 loader = "4.0"
 enabled = true
 needs = ["stick_circles.dll"]
