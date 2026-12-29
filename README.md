@@ -1,60 +1,88 @@
-# Survey Stick Circles 0.7.1
+# Survey Stick Circles 0.7.2
 
 Adds two adjustable horizontal distance guides to grade sticks in Dirt Town.
 The game renders them alongside its green grade lines, using the same camera
 and visibility rules. Each guide stays level at the stick's grade mark.
 
-## Use
+The pause screen lets you show or hide stick groups in the world and preview
+their locations on the map.
+
+![Distance Guides panel and orange and yellow guide circles at Flower Hill](docs/distance-guides-flower-hill.png)
+
+## Set distance guides
 
 1. Equip Grade sticks in single player. Aim at an existing stick and tap
    **F** to edit its height.
 2. Tap **Space** or **Xbox Back** to toggle both guides for that stick.
-   The initial radii are 1 m in orange and 2 m in yellow. Back controls
+   The initial radii are 1.5 m in orange and 3 m in yellow. Back controls
    the game's Grade grid outside stick editing.
 3. Hold either button for half a second to preview and edit that stick's radii.
    Drag either slider, enter its radius in metres, or use left and right
-   to adjust the focused slider by 0.10 m. Enable **Apply to group** to set the same radii on every
-   existing stick in the current group, including those with hidden guides.
+   to adjust the focused slider by 0.10 m. Enable **Apply to group** to set
+   the same radii on every existing stick in the current group, including
+   sticks with hidden guides.
    Use the D-pad, arrow keys or **Tab** to move focus. **A**, **Enter** or
    **Space** activates the focused checkbox or button. **Esc** or **B**
    cancels from anywhere in the panel. New or unchanged sticks use the
    default radii in the mod configuration.
-4. Finish editing with the game's Done action. **Ctrl+Alt+C** hides or shows
-   the guides together. The selection of sticks lasts for the session.
+4. Finish editing with the game's Done action. **Ctrl+Alt+C** temporarily
+   hides or shows all guides for the current session.
 
 The expanded **F1** controls show the tap and hold shortcuts while a stick
 is being edited. The game selects the keyboard or controller labels.
 
-The pause screen's **Grade sticks** rows have a **Hide** or **Show** button.
-Hiding a group omits its stick models and disables targeting those sticks
-or placing new ones in that group. Grade lines and distance guides still
-show the design. In multiplayer this is a local preference by group colour
-on each player's machine. Single-player saves keep their own group settings.
-Hover or focus **Remove**, **Hide** or **Show** to preview that group's
-stick positions on the pause map. The preview includes hidden sticks.
+Road sticks have full circles. On a triangulated Pad, arcs follow the angles
+of the incident triangles. A Pad with only one or two sticks uses full circles.
+
+## Hide stick groups and preview them on the map
+
+1. Open the pause screen with **Esc** and find the **Grade sticks** list.
+2. Select **Hide** beside a group to hide its 3D sticks. Select **Show**
+   to bring them back. A hidden group keeps its grade lines and distance
+   guides. Its sticks cannot be highlighted or edited in the world, and
+   placing new sticks in that group is disabled until you show it again.
+3. Hover over **Remove**, **Hide** or **Show**, or focus the button with a
+   controller, to preview that group's sticks as coloured dots on the map.
+   This works with hidden groups too. The dots follow focus without
+   requiring a button press.
+
+In multiplayer, the Show/Hide preference is local to each player and is
+remembered by group colour across sessions. Each single-player save keeps
+its own group visibility settings.
+
+## Saved settings
 
 Applying radii or toggling a stick's circles writes the per-stick settings
 to a `.save.stick-circles.tsv` file next to the active save. Loading that slot
 restores the radii and visibility for sticks with the same group, ID and position.
+The same file stores which groups are hidden in the world.
 Files from version 0.6.0 restore their radii with circles initially hidden.
-The global Ctrl+Alt+C hide/show shortcut applies to the current session.
-Deleting a save in Dirt Town removes its matching TSV after
-the game successfully deletes the save. When moving a save externally,
-move both files to keep its radii.
-
-Road sticks have full circles. On a triangulated Pad, arcs follow the angles
-of the incident triangles. A Pad with only one or two sticks uses full circles.
+Deleting a save in Dirt Town removes its matching TSV after the game
+successfully deletes the save. When moving a save externally, move both
+files to keep the guide and group settings.
 
 ## Installation
 
-Tested with Dirt Town 0.2.0 build `8bc760ee0dcf` and Community Loader 4.0.12
-on Windows x64. The native integration is tied to this game build.
+Tested with Dirt Town 0.2.0 build `8bc760ee0dcf` on Windows x64. The native
+integration is tied to this game build and uses Community Loader 4.0.12.
 
-Close Dirt Town and extract the archive into the game's `mods` directory.
-Check for `mods/stick_circles/mod.toml` and `mods/stick_circles/stick_circles.dll`.
-Start the game. Look for `0.7.1 ready` in
-`mods/modloader.log`. Community Loader keeps a DLL that used `HookCall`
-loaded until exit. Restart the game after replacing this version.
+1. Install [Dirt Town Community Loader 4.0.12](https://github.com/Fabinext/DirtTownCommunityLoader/releases/tag/v4.0.12)
+   in the Dirt Town installation folder.
+2. Close Dirt Town and extract the mod ZIP into the game's `mods` folder.
+   In Steam, **Manage → Browse local files** opens the game folder. Check
+   that `mods/stick_circles/` contains `mod.toml` and `stick_circles.dll`.
+3. Start the game. Check for **Survey Stick Circles** in **Loader Mods**, or
+   look for `0.7.2 ready` in `mods/modloader.log`.
+
+To update the mod, close the game before replacing its files. The loader
+keeps the previous DLL loaded until the game exits.
+
+## Credits
+
+- Thanks to **veilednet**, **Fabinext** and the Community Loader contributors
+  for the loader, code-mod SDK and paper UI helpers. [Loader license](loader-license.txt) · [SDK license](sdk/LICENSE)
+- Thanks to **Omar Cornut** and the Dear ImGui contributors. [Dear ImGui license](third_party/imgui-1.92.9-docking/LICENSE.txt)
+- Survey and topology code builds on the earlier Grade Subdivision work in this project. [Project license](LICENSE)
 
 ## Development
 
@@ -67,7 +95,7 @@ and publishes world-space segments when the selection or survey changes.
 The Loader hook in `src/native.h` calls the original grade builder first,
 then appends the cached segments to its per-frame line buffer. The engine
 owns that storage and handles camera transformation and GPU submission.
-The mod only changes transient draw data.
+The mod adds transient draw data and keeps its settings in its own files.
 
 Before supporting a new build, recheck the grade builder call site,
 buffer layout, aligned allocation functions and renderer against that build.

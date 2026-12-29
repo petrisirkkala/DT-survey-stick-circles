@@ -1,5 +1,5 @@
 name = "Survey Stick Circles"
-version = "0.7.1"
+version = "0.7.2"
 description = "Tap Space or Xbox Back to toggle circles. Hold to adjust radii for the edited stick or its group."
 loader = "4.0"
 enabled = true
@@ -14,7 +14,7 @@ help = "Show or hide distance guides"
 
 [[setting]]
 name = "radii cm"
-default = "100 200"
+default = "150 300"
 help = "Default orange and yellow radii in centimetres"
 
 [[setting]]

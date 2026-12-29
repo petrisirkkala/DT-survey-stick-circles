@@ -50,7 +50,7 @@ inline bool append(LineBuffer& dst, std::span<const Line> extra, Storage storage
 constexpr double turn=2*std::numbers::pi;
 constexpr int circleSteps=96;
 using Radii=std::array<int,2>;  // centimetres
-constexpr Radii defaultRadii{100,200};
+constexpr Radii defaultRadii{150,300};
 inline void addArc(std::vector<Line>& out,const Row& center,double start,double span,const Radii& radii) {
     if(std::abs(span)<1e-8) return;
     const int steps=int(std::ceil(std::abs(span)*circleSteps/turn));

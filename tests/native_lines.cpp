@@ -29,7 +29,7 @@ void original(uintptr_t site){
     std::fill_n(buffer.data,buffer.size,green);
 }
 void setField(size_t offset,int value){std::memcpy(storage+offset,&value,sizeof value);}
-void validatePoint(Point p,const Row& row,int radius){
+void validatePoint(Point p,const Row& row,double radius){
     assert(std::abs(std::hypot(p.x-row.x,p.z-row.z)-radius)<1e-10);
     assert(p.y==row.mark && p.pad==p.z);
 }
@@ -186,7 +186,7 @@ int main(){
     for(int ring=0;ring<2;ring++){
         auto* l=ready.lines.data()+circleSteps*ring;
         for(int i=0;i<circleSteps;i++){
-            validatePoint(l[i].start,g.rows[0],ring+1);
+            validatePoint(l[i].start,g.rows[0],defaultRadii[ring]/100.0);
             assert(!std::memcmp(&l[i].end,&l[(i+1)%circleSteps].start,sizeof(Point)));
         }
     }
