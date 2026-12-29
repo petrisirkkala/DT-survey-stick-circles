@@ -44,6 +44,17 @@ struct Guides {
     }
 };
 
+#include "stick_radii.h"
+#include "radius_panel.h"
+
+std::optional<Radii> displayedRadii(const StickRadii& radii,const RadiusPanel& panel,
+                                   unsigned group,unsigned id,bool enabled){
+    if(panel.open && group==panel.group && (id==panel.id || (enabled && panel.applyToGroup)))
+        return panel.draft;
+    if(enabled) return radii.get(group,id);
+    return {};
+}
+
 // ML_FRAME only handles input and rebuilds world-space geometry on changes.
 // The native producer reads a completed batch, without retaining its address.
 struct Batch {
@@ -63,10 +74,21 @@ void frame(uintptr_t site){
     static Guides guides{};
     static Survey view{};
     static Batch next{};
+    static RadiusPanel panel{};
+    static StickRadii radii{};
+    static bool radiiLoaded=false;
+    static Press space{}, back{};
+    static DWORD backSlot=XUSER_MAX_COUNT;
     static bool visible=true, active=false;
     int player=-1;
     if(!site || fault || api->Session(&player)) {
         guides={};
+        radii.clear();
+        panel.close();
+        panelSite=0;
+        space={};
+        back={};
+        backSlot=XUSER_MAX_COUNT;
         if(active) {
             next.site=0;
             next.lines.clear();
@@ -77,24 +99,65 @@ void frame(uintptr_t site){
     }
     bool changed=api->KeyPressed(mod,"toggle")!=0;
     if(changed) visible=!visible;
+    guidesEnabled=visible;
     AcquireSRWLockShared(&guard);
     if(!active || view.site!=published.site || view.revision!=published.revision){
         view=published;
         changed=true;
     }
     ReleaseSRWLockShared(&guard);
-    if(view.site!=site) return;
+    if(view.site!=site) {
+        panel.close();
+        panelSite=0;
+        return;
+    }
+    if(guides.site!=view.site || guides.revision>view.revision) radii.clear();
+    else if(guides.revision!=view.revision) radii.prune(view);
     guides.sync(view);
     MLImGui ui{};
-    if(visible && api->ImGui(&ui) && ui.context) {
-        ImGui::SetAllocatorFunctions(ui.alloc,ui.free,ui.user);
-        ImGui::SetCurrentContext((ImGuiContext*)ui.context);
-        if(!ImGui::GetIO().WantCaptureKeyboard && ImGui::IsKeyPressed(ImGuiKey_Space,false)){
-            unsigned group,id;
-            if(editor(site,group,id)){
-                guides.toggle(view,group,id);
-                changed=true;
-            }
+    if(api->ImGui(&ui) && ui.context) {
+        paper::Begin(ui);
+        if(!radiiLoaded){
+            radii.defaults=loadRadii();
+            radiiLoaded=true;
+        }
+        DWORD foreground=0;
+        GetWindowThreadProcessId(GetForegroundWindow(),&foreground);
+        unsigned group=0,id=0;
+        bool editing=visible && foreground==GetCurrentProcessId() && editor(site,group,id);
+        if(editing){
+            const auto& sticks=view.groups[group];
+            editing=std::any_of(sticks.rows,sticks.rows+sticks.count,[&](const Row& row){
+                return row.id==id;
+            });
+        }
+        const bool hadPanel=panel.open;
+        const DWORD slot=hadPanel ? panel.padSlot : backSlot;
+        PadInput pad=readPad(slot,XINPUT_GAMEPAD_BACK);
+        panel.updateGuard(site,pad);
+        if(hadPanel && (!editing || panelSite!=site || panel.group!=group || panel.id!=id)){
+            panel.close();
+            panelSite=0;
+            changed=true;
+        }
+        const ULONGLONG now=GetTickCount64();
+        const bool backDown=(pad.buttons&XINPUT_GAMEPAD_BACK)!=0;
+        if(backDown && !hadPanel) backSlot=pad.slot;
+        const auto key=space.update(ImGui::IsKeyDown(ImGuiKey_Space),
+            editing && !hadPanel && !ImGui::GetIO().WantCaptureKeyboard,site,group,id,now);
+        const bool disconnected=backSlot<XUSER_MAX_COUNT && pad.slot==XUSER_MAX_COUNT;
+        const auto button=back.update(backDown,editing && !hadPanel && controllerReady &&
+            !disconnected && !ImGui::GetIO().WantCaptureKeyboard,site,group,id,now);
+        if(!backDown) backSlot=XUSER_MAX_COUNT;
+        if(key==Gesture::hold || button==Gesture::hold){
+            panel.begin(site,pad,group,id,radii.get(group,id),button==Gesture::hold);
+            changed=true;
+        } else if(key==Gesture::tap || button==Gesture::tap){
+            guides.toggle(view,group,id);
+            changed=true;
+        }
+        if(panel.open){
+            changed|=panel.draw(pad,now,radii,view.groups[panel.group]);
         }
     }
     if(!changed) return;
@@ -102,7 +165,9 @@ void frame(uintptr_t site){
     next.revision=view.revision;
     next.lines.clear();
     if(visible) for(unsigned group=0;group<8;group++)
-        addGroup(next.lines,view.groups[group],[&](unsigned id){return guides.contains(group,id);});
+        addGroup(next.lines,view.groups[group],[&](unsigned id){
+            return displayedRadii(radii,panel,group,id,guides.contains(group,id));
+        });
     publish(next);
     active=true;
 }

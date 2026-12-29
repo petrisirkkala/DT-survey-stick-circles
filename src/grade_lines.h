@@ -1,6 +1,7 @@
 #pragma once
 #include "survey_data.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <numbers>
@@ -48,11 +49,14 @@ inline bool append(LineBuffer& dst, std::span<const Line> extra, Storage storage
 
 constexpr double turn=2*std::numbers::pi;
 constexpr int circleSteps=96;
-inline void addArc(std::vector<Line>& out,const Row& center,double start,double span) {
+using Radii=std::array<int,2>;  // centimetres
+constexpr Radii defaultRadii{100,200};
+inline void addArc(std::vector<Line>& out,const Row& center,double start,double span,const Radii& radii) {
     if(std::abs(span)<1e-8) return;
     const int steps=int(std::ceil(std::abs(span)*circleSteps/turn));
-    for(int radius:{1,2}) {
-        const Colour color=radius==1 ? Colour{1.f,.46f,.10f,1.f} : Colour{1.f,.83f,.18f,1.f};
+    for(size_t ring=0;ring<radii.size();++ring) {
+        const double radius=radii[ring]/100.0;
+        const Colour color=ring==0 ? Colour{1.f,.46f,.10f,1.f} : Colour{1.f,.83f,.18f,1.f};
         auto point=[&](double angle){
             double z=center.z+radius*std::sin(angle);
             return Point{center.x+radius*std::cos(angle),center.mark,z,z};
@@ -68,25 +72,25 @@ inline void addArc(std::vector<Line>& out,const Row& center,double start,double 
 
 // Use the two rays of each incident triangle. Their short arcs tile the
 // interior angle even at a concave boundary or an interior pad vertex.
-template<class Selected>
-void addGroup(std::vector<Line>& out,const Group& group,Selected selected) {
-    bool visible[limit]{};
+template<class RadiiForStick>
+void addGroup(std::vector<Line>& out,const Group& group,RadiiForStick radiiForStick) {
+    std::optional<Radii> radii[limit]{};
     for(unsigned i=0;i<group.count;i++) {
-        visible[i]=selected(group.rows[i].id);
-        if(visible[i] && (group.road || group.count<=2))
-            addArc(out,group.rows[i],0,turn);
+        radii[i]=radiiForStick(group.rows[i].id);
+        if(radii[i] && (group.road || group.count<=2))
+            addArc(out,group.rows[i],0,turn,*radii[i]);
     }
     if(group.road || group.count<=2) return;
     for(unsigned i=0;i<group.length;i++) {
         const auto& v=group.mesh[i].vertex;
         for(unsigned j=0;j<3;j++) {
-            if(!visible[v[j]]) continue;
+            if(!radii[v[j]]) continue;
             const auto& a=group.rows[v[j]];
             const auto& b=group.rows[v[(j+1)%3]];
             const auto& c=group.rows[v[(j+2)%3]];
             double start=std::atan2(double(b.z)-a.z,double(b.x)-a.x);
             double end=std::atan2(double(c.z)-a.z,double(c.x)-a.x);
-            addArc(out,a,start,std::remainder(end-start,turn));
+            addArc(out,a,start,std::remainder(end-start,turn),*radii[v[j]]);
         }
     }
 }

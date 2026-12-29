@@ -1,6 +1,6 @@
 name = "Survey Stick Circles"
-version = "0.3.0"
-description = "Space toggles native 1 m and 2 m grade lines for the stick being edited. Restart after updates."
+version = "0.5.4"
+description = "Tap Space or Xbox Back to toggle circles. Hold to adjust radii for the edited stick or its group."
 loader = "4.0"
 enabled = true
 needs = ["stick_circles.dll"]
@@ -11,6 +11,11 @@ game = ["8bc760ee0dcf"]
 name = "toggle"
 default = "Ctrl+Alt+C"
 help = "Show or hide distance guides"
+
+[[setting]]
+name = "radii cm"
+default = "100 200"
+help = "Default orange and yellow radii in centimetres"
 
 
 

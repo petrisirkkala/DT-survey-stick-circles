@@ -36,6 +36,37 @@ void validatePoint(Point p,const Row& row,int radius){
 }
 
 int main(){
+    assert(trackToRadius(-.1f)==minRadius && trackToRadius(1.1f)==maxRadius);
+    assert(trackToRadius(trackMid)==trackMidRadius);
+    for(int cm=minRadius;cm<=maxRadius;cm+=adjustment)
+        assert(trackToRadius(radiusToTrack(cm))==cm);
+    assert(radiusToTrack(125)>radiusToTrack(100));
+    auto focus=PanelItem::orange;
+    focus=movePanelFocus(focus,1,0,false);
+    assert(focus==PanelItem::yellow);
+    focus=movePanelFocus(focus,1,0,false);
+    assert(focus==PanelItem::group);
+    assert(movePanelFocus(focus,0,1,false)==PanelItem::group);
+    focus=movePanelFocus(focus,1,0,false);
+    assert(focus==PanelItem::cancel);
+    assert(movePanelFocus(focus,0,1,false)==PanelItem::apply);
+    assert(movePanelFocus(PanelItem::apply,1,0,true)==PanelItem::orange);
+    assert(movePanelFocus(PanelItem::orange,-1,0,true)==PanelItem::apply);
+    Press press;
+    assert(press.update(true,true,testSite,0,40,100)==Gesture::none);
+    assert(press.update(false,true,testSite,0,40,249)==Gesture::tap);
+    assert(press.update(true,true,testSite,0,40,300)==Gesture::none);
+    assert(press.update(true,true,testSite,0,40,800)==Gesture::hold);
+    assert(press.update(false,true,testSite,0,40,850)==Gesture::none);
+    assert(press.update(true,true,testSite,0,40,900)==Gesture::none);
+    assert(press.update(false,true,testSite,0,41,990)==Gesture::none);
+    assert(press.update(true,false,testSite,0,40,1000)==Gesture::none);
+    assert(press.update(false,true,testSite,0,40,1100)==Gesture::none);
+    int cm=0;
+    assert(parseRadius("1,25",cm) && cm==125);
+    assert(parseRadius("2.50",cm) && cm==250);
+    assert(!parseRadius("nan",cm) && !parseRadius("51",cm));
+    assert(!parseRadius("0",cm) && !parseRadius("1,2.3",cm));
     MLApi fake{};
     fake.Session=[](int*){return multiplayer;};
     fake.Log=[](const char*,const char*,...){};
@@ -52,7 +83,10 @@ int main(){
     g.rows[2]={99.453f,154.942f,8.27f,8.27f,0,33};
     ready.site=testSite;
     ready.revision=8;
-    auto select=[](unsigned id){return id==40;};
+    auto select=[](unsigned id)->std::optional<Radii>{
+        if(id==40) return defaultRadii;
+        return {};
+    };
     addGroup(ready.lines,g,select);
     assert(ready.lines.size()==2*circleSteps);
     for(int ring=0;ring<2;ring++){
@@ -62,6 +96,37 @@ int main(){
             assert(!std::memcmp(&l[i].end,&l[(i+1)%circleSteps].start,sizeof(Point)));
         }
     }
+    std::vector<Line> adjusted;
+    StickRadii radii;
+    RadiusPanel panel;
+    const Radii custom{125,250};
+    const Radii groupValues{170,290};
+    radii.set(0,40,custom);
+    assert(radii.get(0,20)==defaultRadii && radii.get(1,40)==defaultRadii);
+    panel.open=true;
+    panel.group=0;
+    panel.id=40;
+    panel.draft=groupValues;
+    assert(displayedRadii(radii,panel,0,40,false)==groupValues);
+    assert(displayedRadii(radii,panel,0,20,true)==defaultRadii);
+    panel.applyToGroup=true;
+    assert(displayedRadii(radii,panel,0,20,true)==groupValues);
+    assert(!displayedRadii(radii,panel,0,20,false));
+    assert(displayedRadii(radii,panel,1,40,true)==defaultRadii);
+    panel.open=false;
+    assert(displayedRadii(radii,panel,0,40,true)==custom);
+    radii.setGroup(0,g,groupValues);
+    assert(radii.get(0,20)==groupValues && radii.get(0,40)==groupValues);
+    assert(radii.get(1,40)==defaultRadii);
+    radii.set(0,40,custom);
+    addGroup(adjusted,g,[&](unsigned id){return displayedRadii(radii,panel,0,id,id==40);});
+    assert(adjusted.size()==ready.lines.size());
+    assert(std::abs(adjusted[0].start.x-g.rows[0].x-1.25)<1e-10);
+    assert(std::abs(adjusted[circleSteps].start.x-g.rows[0].x-2.50)<1e-10);
+    adjusted.clear();
+    addGroup(adjusted,g,[&](unsigned id){return displayedRadii(radii,panel,0,id,id!=33);});
+    assert(adjusted.size()==4*circleSteps);
+    assert(std::abs(adjusted[2*circleSteps].start.x-g.rows[1].x-1.70)<1e-10);
     buffer={static_cast<Line*>(reserveLines(32*sizeof(Line),32)),0,32};
     for(unsigned frameNo=1;frameNo<=2000;frameNo++){
         drawGrade(testSite);

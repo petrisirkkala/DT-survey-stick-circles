@@ -1,6 +1,6 @@
-# Survey Stick Circles 0.3.0
+# Survey Stick Circles 0.5.4
 
-Adds horizontal 1 m and 2 m distance guides to grade sticks in Dirt Town.
+Adds two adjustable horizontal distance guides to grade sticks in Dirt Town.
 The game renders them alongside its green grade lines, using the same camera
 and visibility rules. Each guide stays level at the stick's grade mark.
 
@@ -8,10 +8,23 @@ and visibility rules. Each guide stays level at the stick's grade mark.
 
 1. Equip Grade sticks in single player. Aim at an existing stick and tap
    **F** to edit its height.
-2. Press **Space** to toggle both guides for that stick. Orange marks 1 m,
-   yellow marks 2 m. Finish editing with the game's Done action.
-3. Repeat for other sticks. **Ctrl+Alt+C** hides or shows the guides together.
-   The selection lasts for the session.
+2. Tap **Space** or **Xbox Back** to toggle both guides for that stick.
+   The initial radii are 1 m in orange and 2 m in yellow. Back controls
+   the game's Grade grid outside stick editing.
+3. Hold either button for half a second to preview and edit that stick's radii.
+   Drag either slider, enter its radius in metres, or use left and right
+   to adjust the focused slider by 0.10 m. Enable **Apply to group** to set the same radii on every
+   existing stick in the current group, including those with hidden guides.
+   Use the D-pad, arrow keys or **Tab** to move focus. **A**, **Enter** or
+   **Space** activates the focused checkbox or button. **Esc** or **B**
+   cancels from anywhere in the panel. Stick settings last
+   until you leave the site. New or unchanged sticks use the default radii
+   in the mod configuration.
+4. Finish editing with the game's Done action. **Ctrl+Alt+C** hides or shows
+   the guides together. The selection of sticks lasts for the session.
+
+The expanded **F1** controls show the tap and hold shortcuts while a stick
+is being edited. The game selects the keyboard or controller labels.
 
 Road sticks have full circles. On a triangulated Pad, arcs follow the angles
 of the incident triangles. A Pad with only one or two sticks uses full circles.
@@ -23,7 +36,7 @@ on Windows x64. The native integration is tied to this game build.
 
 Close Dirt Town and extract the archive into the game's `mods` directory.
 Check for `mods/stick_circles/mod.toml` and `mods/stick_circles/stick_circles.dll`.
-Start the game. Look for `0.3.0 native grade guides ready` in
+Start the game. Look for `0.5.4 native grade guides ready` in
 `mods/modloader.log`. Community Loader keeps a DLL that used `HookCall`
 loaded until exit. Restart the game after replacing this version.
 

@@ -3,9 +3,13 @@
 #include "paper.h"
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <cstring>
 #include <numeric>
+#include <unordered_map>
 #include "modloader.h"
+#include <Xinput.h>
+#pragma comment(lib,"xinput.lib")
 
 namespace {
 const MLApi* api;
@@ -117,6 +121,8 @@ void survey(uintptr_t site) {
 }
 #include "preview.h"
 #include "native.h"
+#include "controller.h"
+#include "control_hints.h"
 }
 BOOL WINAPI DllMain(HINSTANCE,DWORD reason,LPVOID) {
     if(reason==DLL_PROCESS_ATTACH) {
@@ -125,7 +131,12 @@ BOOL WINAPI DllMain(HINSTANCE,DWORD reason,LPVOID) {
            !std::strcmp(api->game_id,"8bc760ee0dcf") &&
            api->Subscribe(mod,ML_TICK,reinterpret_cast<void*>(&survey)) &&
            api->Subscribe(mod,ML_FRAME,reinterpret_cast<void*>(&frame))) {
-            if(installNative()) api->Log(mod,"0.3.0 native grade guides ready");
+            if(installNative()){
+                controllerReady=installController();
+                const bool controlHints=installControlHints();
+                api->Log(mod,"0.5.4 native grade guides ready. Back routing %s. F1 hints %s",
+                         controllerReady?"enabled":"unavailable",controlHints?"enabled":"unavailable");
+            }
             else {
                 fault=true;
                 api->Log(mod,"Native grade hook unavailable. Guides disabled.");
