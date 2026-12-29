@@ -81,6 +81,8 @@ keeps the previous DLL loaded until the game exits.
 
 ## Credits
 
+- **Petri Sirkkala** designed the mod and tested it in Dirt Town.
+- **OpenAI Codex** implemented the mod and wrote its automated tests.
 - Thanks to **veilednet**, **Fabinext** and the Community Loader contributors
   for the loader, code-mod SDK and paper UI helpers. [Loader license](loader-license.txt) · [SDK license](sdk/LICENSE)
 - Thanks to **Omar Cornut** and the Dear ImGui contributors. [Dear ImGui license](third_party/imgui-1.92.9-docking/LICENSE.txt)
