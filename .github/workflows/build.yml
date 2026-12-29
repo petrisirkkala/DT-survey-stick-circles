@@ -1,0 +1,59 @@
+name: Build Survey Stick Circles
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and run native tests
+        shell: cmd
+        run: call test_native.cmd
+      - name: Package the mod
+        id: package
+        shell: pwsh
+        run: |
+          $releaseTag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME }
+          $zip = ./package_survey.ps1 -ReleaseTag $releaseTag
+          "path=$zip" >> $env:GITHUB_OUTPUT
+      - name: Upload the installer ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: survey-stick-circles-windows-x64
+          path: ${{ steps.package.outputs.path }}
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: survey-stick-circles-windows-x64
+      - name: Create a draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --verify-tag --draft \
+            --title "Survey Stick Circles ${GITHUB_REF_NAME#v}" \
+            --generate-notes \
+            "Survey-Stick-Circles-${GITHUB_REF_NAME#v}.zip"

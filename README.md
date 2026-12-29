@@ -50,6 +50,8 @@ In multiplayer, the Show/Hide preference is local to each player and is
 remembered by group colour across sessions. Each single-player save keeps
 its own group visibility settings.
 
+![Valley pause screen with the pointer over the green group's highlighted Hide button and its sticks marked on the map](docs/grade-stick-groups-valley.png)
+
 ## Saved settings
 
 Applying radii or toggling a stick's circles writes the per-stick settings
@@ -89,6 +91,15 @@ keeps the previous DLL loaded until the game exits.
 Run `build_survey.cmd` with Visual Studio 2022 Build Tools and the x64 C++
 toolchain. The output folder is `stick_circles`. Run `test_native.cmd` to
 build the DLL and exercise the native submission path with a mock site.
+
+The **Build Survey Stick Circles** workflow builds and runs the native tests
+on Windows for pushes and pull requests targeting `main`. You can also run it
+manually from **Actions**. Download the `survey-stick-circles-windows-x64`
+artifact and extract it to get the installable ZIP.
+
+Push a tag that matches the version in `stick_circles/mod.toml`, such as
+`v0.7.2`, to attach that build's ZIP to a draft GitHub Release. Review the
+draft in **Releases** and publish it when ready.
 
 `ML_TICK` copies the validated survey. `ML_FRAME` reads the editor selection
 and publishes world-space segments when the selection or survey changes.
