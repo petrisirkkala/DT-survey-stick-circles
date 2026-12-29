@@ -1,7 +1,7 @@
 #pragma once
 
 // Included inside survey.cpp's private namespace.
-constexpr int minRadius=10, maxRadius=5000, adjustment=10;
+constexpr int adjustment=10;
 constexpr ULONGLONG holdTime=500;
 std::atomic<uintptr_t> panelSite{0};
 std::atomic<bool> guidesEnabled{true};
@@ -59,8 +59,6 @@ struct Press {
         return result;
     }
 };
-
-bool validRadius(int value){return value>=minRadius && value<=maxRadius;}
 
 bool parseRadius(const char* input,int& result){
     char normalized[24]{};
@@ -197,7 +195,7 @@ bool radiusTrack(int& radius,ImU32 colour){
 
 struct RadiusPanel {
     Radii draft=defaultRadii;
-    bool open=false, applyToGroup=false, controllerHints=false, typing=false;
+    bool open=false, applyToGroup=false, controllerHints=false, typing=false, saveFailed=false;
     unsigned group=0, id=0;
     PanelItem focus=PanelItem::orange;
     DWORD padSlot=XUSER_MAX_COUNT;
@@ -217,6 +215,7 @@ struct RadiusPanel {
         format(1);
         focus=PanelItem::orange;
         typing=false;
+        saveFailed=false;
         padSlot=pad.slot;
         previousButtons=pad.buttons;
         repeatButton=0;
@@ -239,7 +238,7 @@ struct RadiusPanel {
             XINPUT_GAMEPAD_DPAD_LEFT|XINPUT_GAMEPAD_DPAD_RIGHT;
         if(!open && (panelSite!=site || !(pad.buttons&panelButtons))) panelSite=0;
     }
-    bool draw(PadInput pad,ULONGLONG now,StickRadii& radii,const Group& sticks){
+    bool draw(PadInput pad,ULONGLONG now,StickRadii& radii,RadiiFile& file,const Survey& view){
         const auto before=draft;
         const bool previousScope=applyToGroup;
         const WORD pressed=pad.buttons&~previousButtons;
@@ -324,6 +323,7 @@ struct RadiusPanel {
             Radii values{};
             const bool valid=parseRadius(fields[0],values[0]) && parseRadius(fields[1],values[1]);
             if(!valid) ImGui::TextUnformatted("Enter a radius from 0.10 to 50.00 m.");
+            if(saveFailed) paper::Note("Could not save the radii. Check the mod log.");
             if(controllerHints) ImGui::TextUnformatted("D-pad to move   A to select   B to cancel");
             else ImGui::TextUnformatted("Tab or arrows to move   Esc to cancel");
             cancel|=dialogButton("CANCEL",focus==PanelItem::cancel?(controllerHints?"A":"Enter"):"",
@@ -333,11 +333,19 @@ struct RadiusPanel {
                                   true,focus==PanelItem::apply,valid);
             if(cancel) close();
             else if(confirm && valid){
-                if(applyToGroup) radii.setGroup(group,sticks,values);
-                else radii.set(group,id,values);
-                api->Log(mod,"Guide radii applied: group=%u id=%u scope=%s %d / %d cm",
-                         group,id,applyToGroup?"group":"stick",values[0],values[1]);
-                close();
+                auto updated=radii;
+                if(applyToGroup) updated.setGroup(group,view.groups[group],values);
+                else updated.set(group,id,values);
+                if(file.save(updated,view)){
+                    radii=std::move(updated);
+                    api->Log(mod,"Guide radii %s: group=%u id=%u scope=%s %d / %d cm",
+                             file.path.empty()?"applied for this session":"saved",
+                             group,id,applyToGroup?"group":"stick",values[0],values[1]);
+                    close();
+                } else {
+                    if(!saveFailed) api->Log(mod,"Could not write the circle radii file for this save slot");
+                    saveFailed=true;
+                }
             }
         }
         ImGui::End();

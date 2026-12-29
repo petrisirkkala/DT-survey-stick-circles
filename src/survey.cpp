@@ -3,10 +3,18 @@
 #include "paper.h"
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <charconv>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <limits>
+#include <locale>
 #include <numeric>
+#include <sstream>
 #include <unordered_map>
+#include <unordered_set>
 #include "modloader.h"
 #include <Xinput.h>
 #pragma comment(lib,"xinput.lib")
@@ -38,6 +46,14 @@ bool capture(uintptr_t site, Survey& w, bool report) {
     w.spacing=field<float>(site,0x1a98);
     w.step=field<float>(site,0x1a7c);
     if(!(w.spacing>0 && w.spacing<=10 && w.step>0 && w.step<=1)) return false;
+    // The game's save-load logger reads this string as its active save path.
+    w.savePath.fill(0);
+    const auto pathLength=field<size_t>(site,0x5da8);
+    if(pathLength>0 && pathLength<w.savePath.size()){
+        const auto* path=field<const char*>(site,0x5da0);
+        if(path && !std::memchr(path,0,pathLength))
+            std::memcpy(w.savePath.data(),path,pathLength);
+    }
     for(unsigned gi=0;gi<8;++gi) {
         const auto a=field<Area>(site,0x1650+gi*0x20);
         auto& g=w.groups[gi];
@@ -119,10 +135,13 @@ void survey(uintptr_t site) {
         api->Log(mod,"survey stopped: incompatible layout");
     }
 }
+#include "map_preview.h"
+#include "group_visibility.h"
 #include "preview.h"
 #include "native.h"
 #include "controller.h"
 #include "control_hints.h"
+#include "save_cleanup.h"
 }
 BOOL WINAPI DllMain(HINSTANCE,DWORD reason,LPVOID) {
     if(reason==DLL_PROCESS_ATTACH) {
@@ -134,8 +153,13 @@ BOOL WINAPI DllMain(HINSTANCE,DWORD reason,LPVOID) {
             if(installNative()){
                 controllerReady=installController();
                 const bool controlHints=installControlHints();
-                api->Log(mod,"0.5.4 native grade guides ready. Back routing %s. F1 hints %s",
-                         controllerReady?"enabled":"unavailable",controlHints?"enabled":"unavailable");
+                const bool saveCleanup=installSaveCleanup();
+                visibilityHooks=installGroupVisibility();
+                mapPreviewReady=visibilityHooks && installMapPreview();
+                api->Log(mod,"0.7.1 ready. Back %s. F1 hints %s. Save cleanup %s. Group visibility %s. Map preview %s",
+                         controllerReady?"enabled":"unavailable",controlHints?"enabled":"unavailable",
+                         saveCleanup?"enabled":"unavailable",visibilityHooks?"enabled":"unavailable",
+                         mapPreviewReady?"enabled":"unavailable");
             }
             else {
                 fault=true;

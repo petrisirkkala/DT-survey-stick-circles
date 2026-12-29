@@ -6,46 +6,33 @@ bool editor(uintptr_t site,unsigned& group,unsigned& id){
     __try {
         group=field<unsigned>(site,0x1b24);
         id=field<unsigned>(site,0x1b28);
-        return group<8 && id!=0;
+        return group<8 && id!=0 && !groupHidden(site,group);
     } __except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
-struct Guides {
-    uintptr_t site{};
-    int revision{};
-    unsigned ids[8][limit]{};
-    bool contains(unsigned group,unsigned id) const {
-        for(auto value:ids[group]) if(value==id) return true;
-        return false;
-    }
-    void sync(const Survey& view){
-        if(site!=view.site || revision>view.revision) *this={};
-        else if(revision==view.revision) return;
-        site=view.site;
-        revision=view.revision;
-        for(unsigned k=0;k<8;k++){
-            const auto& g=view.groups[k];
-            for(auto& id:ids[k]) if(id){
-                unsigned i=0;
-                while(i<g.count && g.rows[i].id!=id) ++i;
-                if(i==g.count) id=0;
-            }
-        }
-    }
-    void toggle(const Survey& view,unsigned group,unsigned id){
-        const auto& g=view.groups[group];
-        for(unsigned i=0;i<g.count;i++) if(g.rows[i].id==id){
-            bool on=!contains(group,id);
-            for(auto& value:ids[group]) if(value==(on?0:id)){
-                value=on?id:0;
-                api->Log(mod,"guides group=%u id=%u %s",group,id,on?"on":"off");
-                return;
-            }
-        }
-    }
-};
-
 #include "stick_radii.h"
+#include "radii_file.h"
 #include "radius_panel.h"
+
+void multiplayerVisibility(){
+    constexpr char setting[]="multiplayer hidden groups";
+    if(!visibilityReady){
+        char text[16]{};
+        unsigned value=0;
+        if(api->Setting(mod,setting,text,sizeof text)){
+            const char* end=text+std::strlen(text);
+            const auto parsed=std::from_chars(text,end,value);
+            if(parsed.ec!=std::errc{} || parsed.ptr!=end || value>255) value=0;
+        }
+        hiddenGroupMask=value;
+        visibilityReady=true;
+    }
+    if(visibilityDirty.exchange(false)){
+        char text[16]{};
+        std::snprintf(text,sizeof text,"%u",hiddenGroupMask.load());
+        if(!api->SetSetting(mod,setting,text))
+            api->Toast("Could not save local stick visibility");
+    }
+}
 
 std::optional<Radii> displayedRadii(const StickRadii& radii,const RadiusPanel& panel,
                                    unsigned group,unsigned id,bool enabled){
@@ -71,19 +58,29 @@ void publish(Batch& next) {
 }
 
 void frame(uintptr_t site){
-    static Guides guides{};
+    static uintptr_t lastSite=0;
+    static int lastRevision=0;
     static Survey view{};
     static Batch next{};
     static RadiusPanel panel{};
     static StickRadii radii{};
+    static RadiiFile radiiFile{};
     static bool radiiLoaded=false;
     static Press space{}, back{};
     static DWORD backSlot=XUSER_MAX_COUNT;
     static bool visible=true, active=false;
+    static bool wasMultiplayer=false;
     int player=-1;
-    if(!site || fault || api->Session(&player)) {
-        guides={};
+    const bool multiplayer=site && api->Session(&player);
+    if(wasMultiplayer!=multiplayer) selectVisibilitySite(0);
+    wasMultiplayer=multiplayer;
+    selectVisibilitySite(site);
+    if(multiplayer && visibilityHooks) multiplayerVisibility();
+    if(!site || fault || multiplayer) {
+        lastSite=0;
+        lastRevision=0;
         radii.clear();
+        radiiFile={};
         panel.close();
         panelSite=0;
         space={};
@@ -100,8 +97,10 @@ void frame(uintptr_t site){
     bool changed=api->KeyPressed(mod,"toggle")!=0;
     if(changed) visible=!visible;
     guidesEnabled=visible;
+    bool savePathChanged=false;
     AcquireSRWLockShared(&guard);
-    if(!active || view.site!=published.site || view.revision!=published.revision){
+    savePathChanged=view.savePath!=published.savePath;
+    if(!active || view.site!=published.site || view.revision!=published.revision || savePathChanged){
         view=published;
         changed=true;
     }
@@ -111,16 +110,30 @@ void frame(uintptr_t site){
         panelSite=0;
         return;
     }
-    if(guides.site!=view.site || guides.revision>view.revision) radii.clear();
-    else if(guides.revision!=view.revision) radii.prune(view);
-    guides.sync(view);
+    const bool newSite=lastSite!=view.site || lastRevision>view.revision;
+    if(!radiiLoaded){
+        radii.defaults=loadRadii();
+        radiiLoaded=true;
+    }
+    if(newSite || savePathChanged){
+        radiiFile.sync(view.savePath.data(),view,radii,newSite);
+        hiddenGroupMask=radii.hiddenGroups;
+    } else if(lastRevision!=view.revision) radii.prune(view);
+    lastSite=view.site;
+    lastRevision=view.revision;
+    if(visibilityHooks){
+        visibilityReady=true;
+        if(visibilityDirty.exchange(false)){
+            radii.hiddenGroups=hiddenGroupMask;
+            if(!radiiFile.save(radii,view)){
+                api->Log(mod,"Could not save group visibility for this save slot");
+                api->Toast("Group visibility was not saved");
+            }
+        }
+    }
     MLImGui ui{};
     if(api->ImGui(&ui) && ui.context) {
         paper::Begin(ui);
-        if(!radiiLoaded){
-            radii.defaults=loadRadii();
-            radiiLoaded=true;
-        }
         DWORD foreground=0;
         GetWindowThreadProcessId(GetForegroundWindow(),&foreground);
         unsigned group=0,id=0;
@@ -135,7 +148,8 @@ void frame(uintptr_t site){
         const DWORD slot=hadPanel ? panel.padSlot : backSlot;
         PadInput pad=readPad(slot,XINPUT_GAMEPAD_BACK);
         panel.updateGuard(site,pad);
-        if(hadPanel && (!editing || panelSite!=site || panel.group!=group || panel.id!=id)){
+        if(hadPanel && (!editing || newSite || savePathChanged || panelSite!=site ||
+                        panel.group!=group || panel.id!=id)){
             panel.close();
             panelSite=0;
             changed=true;
@@ -153,11 +167,17 @@ void frame(uintptr_t site){
             panel.begin(site,pad,group,id,radii.get(group,id),button==Gesture::hold);
             changed=true;
         } else if(key==Gesture::tap || button==Gesture::tap){
-            guides.toggle(view,group,id);
+            const bool show=!radii.visible(group,id);
+            radii.setVisible(group,id,show);
+            if(!radiiFile.save(radii,view)){
+                api->Log(mod,"Could not save guide visibility for this save slot");
+                api->Toast("Guide visibility was not saved");
+            }
+            api->Log(mod,"guides group=%u id=%u %s",group,id,show?"on":"off");
             changed=true;
         }
         if(panel.open){
-            changed|=panel.draw(pad,now,radii,view.groups[panel.group]);
+            changed|=panel.draw(pad,now,radii,radiiFile,view);
         }
     }
     if(!changed) return;
@@ -166,7 +186,7 @@ void frame(uintptr_t site){
     next.lines.clear();
     if(visible) for(unsigned group=0;group<8;group++)
         addGroup(next.lines,view.groups[group],[&](unsigned id){
-            return displayedRadii(radii,panel,group,id,guides.contains(group,id));
+            return displayedRadii(radii,panel,group,id,radii.visible(group,id));
         });
     publish(next);
     active=true;

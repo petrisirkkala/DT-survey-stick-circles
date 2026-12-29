@@ -1,6 +1,7 @@
 #pragma once
 #include "grade_height.h"
 #include "topology.h"
+#include <array>
 #include <cstdint>
 #include <numeric>
 
@@ -23,6 +24,7 @@ struct Survey {
     uintptr_t site;
     int revision;
     float spacing,step;
+    std::array<char,4096> savePath;
     Group groups[8];
 };
 

@@ -46,12 +46,12 @@ void* editOriginals[editCalls.size()]{};
 
 template<size_t slot>
 void controllerHeight(uintptr_t site,int delta){
-    if(!controllerReady || panelSite!=site)
+    if((!controllerReady || panelSite!=site) && !editedGroupHidden(site))
         reinterpret_cast<void(*)(uintptr_t,int)>(heightOriginals[slot])(site,delta);
 }
 template<size_t slot>
 void controllerEdit(uintptr_t site){
-    if(!controllerReady || panelSite!=site)
+    if((!controllerReady || panelSite!=site) && !editedGroupHidden(site))
         reinterpret_cast<void(*)(uintptr_t)>(editOriginals[slot])(site);
 }
 

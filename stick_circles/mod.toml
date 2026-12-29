@@ -1,5 +1,5 @@
 name = "Survey Stick Circles"
-version = "0.5.4"
+version = "0.7.1"
 description = "Tap Space or Xbox Back to toggle circles. Hold to adjust radii for the edited stick or its group."
 loader = "4.0"
 enabled = true
@@ -16,6 +16,11 @@ help = "Show or hide distance guides"
 name = "radii cm"
 default = "100 200"
 help = "Default orange and yellow radii in centimetres"
+
+[[setting]]
+name = "multiplayer hidden groups"
+default = "0"
+help = "Local bit mask of hidden stick groups in multiplayer"
 
 
 

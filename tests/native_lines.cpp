@@ -33,9 +33,82 @@ void validatePoint(Point p,const Row& row,int radius){
     assert(std::abs(std::hypot(p.x-row.x,p.z-row.z)-radius)<1e-10);
     assert(p.y==row.mark && p.pad==p.z);
 }
+bool deleteTestSave(const void* path,void*){
+    std::array<wchar_t,4096> name{};
+    assert(copyRemovedPath(path,name));
+    return DeleteFileW(name.data())!=0;
+}
+
+void checkRadiiPersistence(const Group& sticks){
+    Survey view{};
+    view.groups[0]=sticks;
+    view.groups[1]=sticks;  // IDs collide across groups.
+    StickRadii source;
+    source.hiddenGroups=0b101;
+    source.set(0,40,{125,250});
+    source.set(1,40,{175,275});
+    source.setGroup(0,sticks,{110,210});
+    source.set(0,40,{125,250});
+    source.setVisible(0,40,true);
+    source.setVisible(1,20,true);
+    auto save=std::filesystem::absolute("build")/
+        (L"test-radii-"+std::to_wstring(GetCurrentProcessId())+L"-\u00e4.save");
+    const auto path=radiiFileFor(reinterpret_cast<const char*>(save.u8string().c_str()));
+    assert(path==std::filesystem::path(save.wstring()+L".stick-circles.tsv"));
+    std::ofstream testSave(save,std::ios::binary);
+    testSave<<"test fixture";
+    testSave.close();
+    assert(writeRadiiFile(path,source,view));
+    StickRadii loaded;
+    assert(readRadiiFile(path,loaded,view));
+    assert(loaded.hiddenGroups==0b101);
+    assert(loaded.get(0,40)==Radii({125,250}) && loaded.get(0,20)==Radii({110,210}));
+    assert(loaded.get(1,40)==Radii({175,275}) && loaded.get(1,20)==defaultRadii);
+    assert(loaded.visible(0,40) && loaded.visible(1,20));
+    assert(!loaded.visible(0,20) && !loaded.visible(1,40));
+    view.groups[0].rows[0].mark+=1.f;
+    assert(readRadiiFile(path,loaded,view) && loaded.get(0,40)==Radii({125,250}));
+    view.groups[0].rows[0].x+=1.f;
+    assert(readRadiiFile(path,loaded,view) && loaded.get(0,40)==defaultRadii);
+    assert(!loaded.visible(0,40) && loaded.visible(1,20));
+    source.setVisible(1,20,false);
+    assert(writeRadiiFile(path,source,view));
+    assert(readRadiiFile(path,loaded,view) && !loaded.visible(1,20));
+    assert(loaded.get(1,40)==Radii({175,275}));
+
+    // Generate the old row with the same float precision as the writer.
+    std::ostringstream oldFile;
+    oldFile.imbue(std::locale::classic());
+    oldFile<<"survey-stick-circles 1\r\n1\t40\t"
+           <<std::setprecision(std::numeric_limits<float>::max_digits10)
+           <<sticks.rows[0].x<<'\t'<<sticks.rows[0].z<<"\t175\t275\r\n";
+    std::istringstream legacy(oldFile.str());
+    assert(decodeRadii(legacy,loaded,view));
+    assert(loaded.get(1,40)==Radii({175,275}) && !loaded.visible(1,40));
+    assert(loaded.hiddenGroups==0);
+    std::istringstream malformed("survey-stick-circles 1\n0 40 100 150 1 8000\n");
+    assert(!decodeRadii(malformed,loaded,view));
+    assert(loaded.get(1,40)==Radii({175,275}));
+    std::istringstream version2("survey-stick-circles 2\n");
+    assert(decodeRadii(version2,loaded,view) && loaded.hiddenGroups==0);
+
+    struct PathView {const wchar_t* name; size_t length;};
+    const auto full=save.wstring();
+    PathView input{full.c_str(),full.size()};
+    originalRemoveSave=reinterpret_cast<void*>(+[](const void*,void*){return false;});
+    assert(!removeSaveAndRadii(&input,nullptr) && std::filesystem::exists(path));
+    originalRemoveSave=reinterpret_cast<void*>(&deleteTestSave);
+    assert(removeSaveAndRadii(&input,nullptr));
+    assert(!std::filesystem::exists(save) && !std::filesystem::exists(path));
+}
 }
 
 int main(){
+    const PauseMap pauseMap{{10,20},{200,100},.5f,-20,40,400,400};
+    NativePoint marker{};
+    assert(pauseMap.project(30,60,3,marker) && marker.x==30 && marker.y==40);
+    assert(!pauseMap.project(-10,20,3,marker));  // The marker would cross the map edge.
+    assert(!pauseMap.project(40,222,3,marker));
     assert(trackToRadius(-.1f)==minRadius && trackToRadius(1.1f)==maxRadius);
     assert(trackToRadius(trackMid)==trackMidRadius);
     for(int cm=minRadius;cm<=maxRadius;cm+=adjustment)
@@ -71,6 +144,26 @@ int main(){
     fake.Session=[](int*){return multiplayer;};
     fake.Log=[](const char*,const char*,...){};
     api=&fake;
+    visibilityHooks=true;
+    selectVisibilitySite(testSite);
+    visibilityReady=true;
+    hiddenGroupMask=0b100;
+    assert(!groupHidden(testSite,0) && groupHidden(testSite,2) && !groupHidden(testSite+1,2));
+    setField(0x1b14,2);
+    setField(0x1b18,20);
+    setField(0x1b24,1);
+    setField(0x1b28,40);
+    clearHiddenTargets(testSite);
+    assert(field<int>(testSite,0x1b14)==-1 && field<unsigned>(testSite,0x1b18)==0);
+    assert(field<int>(testSite,0x1b24)==1 && field<unsigned>(testSite,0x1b28)==40);
+    alignas(32) unsigned char items[2*0x120]{};
+    unsigned kind=6;
+    std::memcpy(items+0x120+0x70,&kind,sizeof kind);
+    auto* queued=new (storage+0x16cb0) StickDrawItems{items,2,2};
+    assert(!omitShaft(testSite,queued,testSite+0x13d4) && queued->count==2);
+    assert(omitShaft(testSite,queued,testSite+0x13d4+2*12) && queued->count==1);
+    assert(!omitShaft(testSite,queued,testSite+0x13d4+2*12) && queued->count==1);
+    selectVisibilitySite(0);
     engineStorage={reserveLines,freeLines};
     originalBuild=reinterpret_cast<void*>(&original);
     setField(0xa88,1);
@@ -81,6 +174,7 @@ int main(){
     g.rows[0]={99.453f,153.942f,8.32f,8.32f,0,40};
     g.rows[1]={100.453f,153.942f,8.30f,8.30f,0,20};
     g.rows[2]={99.453f,154.942f,8.27f,8.27f,0,33};
+    checkRadiiPersistence(g);
     ready.site=testSite;
     ready.revision=8;
     auto select=[](unsigned id)->std::optional<Radii>{
