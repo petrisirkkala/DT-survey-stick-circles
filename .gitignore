@@ -1,0 +1,8 @@
+/.codex/
+/build/
+*.zip
+*.dll
+*.exp
+*.lib
+/stick_circles/*.txt
+/stick_circles/LICENSE

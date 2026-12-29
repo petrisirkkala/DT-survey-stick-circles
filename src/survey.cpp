@@ -1,0 +1,134 @@
+#define NOMINMAX
+#include "survey_data.h"
+#include "paper.h"
+#include <algorithm>
+#include <atomic>
+#include <cstring>
+#include <numeric>
+#include "modloader.h"
+
+namespace {
+const MLApi* api;
+constexpr char mod[]="stick_circles";
+using namespace grade;
+struct Area {unsigned mode,next; const Row* rows; size_t count,capacity;};
+struct Block {const unsigned* indices; size_t count,capacity;};
+static_assert(sizeof(Row)==24 && sizeof(Area)==32 && sizeof(Block)==24);
+
+// Only called from the simulation tick for build 8bc760ee0dcf.
+template<class T> T field(uintptr_t site, size_t offset) {
+    T value;
+    std::memcpy(&value,reinterpret_cast<const void*>(site+offset),sizeof(T));
+    return value;
+}
+
+// The tick and frame callbacks may run on different threads. No engine
+// pointers from a tick are dereferenced by the UI.
+SRWLOCK guard=SRWLOCK_INIT;
+Survey published{}, working{};
+std::atomic<unsigned> ticks{0};
+std::atomic<bool> fault{false};
+
+bool capture(uintptr_t site, Survey& w, bool report) {
+    w.site=site;
+    w.revision=field<int>(site,0x1a50);
+    w.spacing=field<float>(site,0x1a98);
+    w.step=field<float>(site,0x1a7c);
+    if(!(w.spacing>0 && w.spacing<=10 && w.step>0 && w.step<=1)) return false;
+    for(unsigned gi=0;gi<8;++gi) {
+        const auto a=field<Area>(site,0x1650+gi*0x20);
+        auto& g=w.groups[gi];
+        g.count=g.length=0;
+        if(!a.count) continue;
+        if((a.mode&255)>1 || a.count>limit || a.count>a.capacity || !a.rows) return false;
+        g.count=unsigned(a.count);
+        g.road=(a.mode&255)==1;
+        g.next=a.next;
+        std::memcpy(g.rows,a.rows,a.count*sizeof(Row));
+        for(unsigned j=0;j<g.count;++j) {
+            const auto& r=g.rows[j];
+            if(!validRow(r,w.step) || r.id>=g.next) return false;
+            for(unsigned k=0;k<j;++k) if(r.id==g.rows[k].id) return false;
+        }
+    }
+    if(report) api->Log(mod,"survey start rev=%d spacing=%.9g step=%.9g",w.revision,w.spacing,w.step);
+    for(unsigned gi=0;gi<8;++gi) {
+        auto& g=w.groups[gi];
+        if(g.count<2) continue;
+        const auto offset=0x1750+gi*0x60;
+        auto faces=field<Block>(site,offset);
+        auto ring=field<Block>(site,offset+48);
+        auto road=field<Block>(site,offset+72);
+        Edge edges[limit]{};
+        if(report) api->Log(mod,"area=%u mode=%s sticks=%u next=%u faces=%zu ring=%zu chain=%zu",gi,
+                     g.road?"road":"pad",g.count,g.next,faces.count,ring.count,road.count);
+        if(g.road) {
+            if(road.count>road.capacity || road.count!=g.count ||
+               !roadEdges(g.count,road.indices,unsigned(road.count),edges)) continue;
+            g.length=g.count-1;
+            std::copy_n(edges,g.length,g.edges);
+        } else {
+            if(!faces.count || faces.count>2*g.count || faces.count>faces.capacity ||
+               !ring.count || ring.count>g.count || ring.count>ring.capacity ||
+               !faces.indices || !ring.indices) continue;
+            Triangle triangles[2*limit];
+            Side sides[limit];
+            std::memcpy(triangles,faces.indices,faces.count*sizeof(Triangle));
+            std::memcpy(sides,ring.indices,ring.count*sizeof(Side));
+            if(!padEdges(g.count,triangles,unsigned(faces.count),sides,unsigned(ring.count),edges)) {
+                if(report) api->Log(mod,"area=%u rejected boundary. First triangle %u,%u,%u first side %u,%u",
+                    gi, triangles[0].vertex[0],triangles[0].vertex[1],triangles[0].vertex[2],
+                    sides[0].face,sides[0].side);
+                continue;
+            }
+            g.length=unsigned(faces.count);
+            std::copy_n(triangles,g.length,g.mesh);
+        }
+    }
+    if(report) api->Log(mod,"survey end rev=%d",w.revision);
+    return w.revision==field<int>(site,0x1a50);
+}
+
+void survey(uintptr_t site) {
+    static uintptr_t previous=0;
+    static int revision=-1;
+    static unsigned samples=0;
+    int player=-1;
+    if(fault || !site || api->Session(&player)) return;
+    __try {
+        unsigned tick=++ticks;
+        int rev=field<int>(site,0x1a50);
+        bool changed=previous!=site || revision!=rev;
+        if(!changed && tick%60) return;
+        if(changed) { previous=site; revision=rev; samples=0; }
+        bool report=samples<2;
+        if(!capture(site,working,report)) {
+            working.site=0;
+            if(report) api->Log(mod,"survey skipped: inconsistent snapshot");
+        }
+        ++samples;
+        if(TryAcquireSRWLockExclusive(&guard)) {
+            published=working;
+            ReleaseSRWLockExclusive(&guard);
+        }
+    } __except(EXCEPTION_EXECUTE_HANDLER) {
+        fault=true;
+        api->Log(mod,"survey stopped: incompatible layout");
+    }
+}
+#include "preview.h"
+}
+BOOL WINAPI DllMain(HINSTANCE,DWORD reason,LPVOID) {
+    if(reason==DLL_PROCESS_ATTACH) {
+        api=MLBind();
+        if(api && api->version>=5 && api->engine && api->game_id &&
+           !std::strcmp(api->game_id,"8bc760ee0dcf") &&
+           api->Subscribe(mod,ML_TICK,reinterpret_cast<void*>(&survey)) &&
+           api->Subscribe(mod,ML_FRAME,reinterpret_cast<void*>(&frame)))
+            api->Log(mod,"0.2.1 Space guides ready");
+    }
+    return TRUE;
+}
+
+
+

@@ -1,0 +1,17 @@
+name = "Survey Stick Circles"
+version = "0.2.1"
+description = "Space toggles 1 m and 2 m guides for the stick being edited"
+loader = "4.0"
+enabled = true
+needs = ["stick_circles.dll"]
+events = ["tick", "frame"]
+game = ["8bc760ee0dcf"]
+
+[[setting]]
+name = "toggle"
+default = "Ctrl+Alt+C"
+help = "Show or hide distance guides"
+
+
+
+
