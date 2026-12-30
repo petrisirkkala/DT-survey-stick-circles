@@ -2,7 +2,7 @@
 
 // This call is inside the game's explicit .save deletion routine. It is
 // separate from autosave rotation and returns true only after actual removal.
-constexpr uint32_t removeSaveCall=0x8ad2b2, removeSaveFile=0x1c69260;
+constexpr uint32_t removeSaveCall=0x873c02, removeSaveFile=0x1aad610;
 void* originalRemoveSave=nullptr;
 using RemoveSaveFile=bool (*)(const void*,void*);
 

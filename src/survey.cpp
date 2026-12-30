@@ -27,16 +27,28 @@ struct Area {unsigned mode,next; const Row* rows; size_t count,capacity;};
 struct Block {const unsigned* indices; size_t count,capacity;};
 static_assert(sizeof(Row)==24 && sizeof(Area)==32 && sizeof(Block)==24);
 
-// Read scalar fields only during a live callback for build 8bc760ee0dcf.
+// Read scalar fields only during a live callback for build d92831bb5c11.
 template<class T> T field(uintptr_t site, size_t offset) {
     T value;
     std::memcpy(&value,reinterpret_cast<const void*>(site+offset),sizeof(T));
     return value;
 }
 
-// Current Grade sticks group, including when no individual stick is being edited.
+constexpr size_t gradeStateOffset=0x910;
+constexpr size_t gradeToolOffset=0x820;
+constexpr size_t revisionOffset=0x400;
+constexpr size_t selectedGroupOffset=0x408;
+constexpr size_t editedGroupOffset=0x470;
+constexpr size_t editedIdOffset=0x474;
+constexpr size_t groupColourOffset=0x9e4;
+
+uintptr_t gradeState(uintptr_t site) {
+    return field<uintptr_t>(site,gradeStateOffset);
+}
+
 unsigned selectedStickGroup(uintptr_t site) {
-    return field<unsigned>(site,0x1a58);
+    const auto grade=gradeState(site);
+    return grade ? field<unsigned>(grade,selectedGroupOffset) : 8;
 }
 
 // Only copied survey data crosses from the simulation to the input callback.
@@ -46,21 +58,21 @@ std::atomic<unsigned> ticks{0};
 std::atomic<bool> fault{false};
 
 bool capture(uintptr_t site, Survey& w, bool report) {
+    const auto grade=gradeState(site);
+    if(!grade) return false;
     w.site=site;
-    w.revision=field<int>(site,0x1a50);
-    w.spacing=field<float>(site,0x1a98);
-    w.step=field<float>(site,0x1a7c);
-    if(!(w.spacing>0 && w.spacing<=10 && w.step>0 && w.step<=1)) return false;
-    // The game's save-load logger reads this string as its active save path.
+    w.revision=field<int>(grade,revisionOffset);
+    w.step=field<float>(grade,0x42c);
+    if(!(w.step>0 && w.step<=1)) return false;
+    // The game logs this string as its active save path.
     w.savePath.fill(0);
-    const auto pathLength=field<size_t>(site,0x5da8);
+    const auto* path=field<const char*>(site,0x3fb0);
+    const auto pathLength=strnlen_s(path,w.savePath.size());
     if(pathLength>0 && pathLength<w.savePath.size()){
-        const auto* path=field<const char*>(site,0x5da0);
-        if(path && !std::memchr(path,0,pathLength))
-            std::memcpy(w.savePath.data(),path,pathLength);
+        std::memcpy(w.savePath.data(),path,pathLength);
     }
     for(unsigned gi=0;gi<8;++gi) {
-        const auto a=field<Area>(site,0x1650+gi*0x20);
+        const auto a=field<Area>(grade,gi*sizeof(Area));
         auto& g=w.groups[gi];
         g.count=g.length=0;
         if(!a.count) continue;
@@ -75,14 +87,14 @@ bool capture(uintptr_t site, Survey& w, bool report) {
             for(unsigned k=0;k<j;++k) if(r.id==g.rows[k].id) return false;
         }
     }
-    if(report) api->Log(mod,"survey start rev=%d spacing=%.9g step=%.9g",w.revision,w.spacing,w.step);
+    if(report) api->Log(mod,"survey start rev=%d step=%.9g",w.revision,w.step);
     for(unsigned gi=0;gi<8;++gi) {
         auto& g=w.groups[gi];
         if(g.count<2) continue;
-        const auto offset=0x1750+gi*0x60;
-        auto faces=field<Block>(site,offset);
-        auto ring=field<Block>(site,offset+48);
-        auto road=field<Block>(site,offset+72);
+        const auto offset=0x100+gi*0x60;
+        auto faces=field<Block>(grade,offset);
+        auto ring=field<Block>(grade,offset+48);
+        auto road=field<Block>(grade,offset+72);
         Edge edges[limit]{};
         if(report) api->Log(mod,"area=%u mode=%s sticks=%u next=%u faces=%zu ring=%zu chain=%zu",gi,
                      g.road?"road":"pad",g.count,g.next,faces.count,ring.count,road.count);
@@ -110,7 +122,7 @@ bool capture(uintptr_t site, Survey& w, bool report) {
         }
     }
     if(report) api->Log(mod,"survey end rev=%d",w.revision);
-    return w.revision==field<int>(site,0x1a50);
+    return grade==gradeState(site) && w.revision==field<int>(grade,revisionOffset);
 }
 
 void survey(uintptr_t site) {
@@ -121,7 +133,9 @@ void survey(uintptr_t site) {
     if(fault || !site || api->Session(&player)) return;
     __try {
         unsigned tick=++ticks;
-        int rev=field<int>(site,0x1a50);
+        const auto grade=gradeState(site);
+        if(!grade) return;
+        int rev=field<int>(grade,revisionOffset);
         bool changed=previous!=site || revision!=rev;
         if(!changed && tick%60) return;
         if(changed) { previous=site; revision=rev; samples=0; }
@@ -152,7 +166,7 @@ BOOL WINAPI DllMain(HINSTANCE,DWORD reason,LPVOID) {
     if(reason==DLL_PROCESS_ATTACH) {
         api=MLBind();
         if(api && api->version>=5 && api->engine && api->game_id &&
-           !std::strcmp(api->game_id,"8bc760ee0dcf") &&
+           !std::strcmp(api->game_id,"d92831bb5c11") &&
            api->Subscribe(mod,ML_TICK,reinterpret_cast<void*>(&survey)) &&
            api->Subscribe(mod,ML_FRAME,reinterpret_cast<void*>(&frame))) {
             if(installNative()){
@@ -161,7 +175,7 @@ BOOL WINAPI DllMain(HINSTANCE,DWORD reason,LPVOID) {
                 const bool saveCleanup=installSaveCleanup();
                 visibilityHooks=installGroupVisibility();
                 mapPreviewReady=visibilityHooks && installMapPreview();
-                api->Log(mod,"0.7.3 ready. Back %s. F1 hints %s. Save cleanup %s. Group visibility %s. Map preview %s",
+                api->Log(mod,"0.7.4-staging5 ready. Back %s. F1 hints %s. Save cleanup %s. Group visibility %s. Map preview %s",
                          controllerReady?"enabled":"unavailable",controlHints?"enabled":"unavailable",
                          saveCleanup?"enabled":"unavailable",visibilityHooks?"enabled":"unavailable",
                          mapPreviewReady?"enabled":"unavailable");

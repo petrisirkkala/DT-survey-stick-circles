@@ -23,7 +23,7 @@ struct Group {
 struct Survey {
     uintptr_t site;
     int revision;
-    float spacing,step;
+    float step;
     std::array<char,4096> savePath;
     Group groups[8];
 };

@@ -7,11 +7,13 @@
 
 namespace {
 alignas(32) unsigned char storage[0x17000]{};
+alignas(32) unsigned char gradeStorage[0x1000]{};
 const uintptr_t testSite=reinterpret_cast<uintptr_t>(storage);
+const uintptr_t testGrade=reinterpret_cast<uintptr_t>(gradeStorage);
 unsigned calls=0, allocations=0, releases=0;
 int multiplayer=0;
 const Line green{{98,8,154,154},{99,8,153,153},{.3f,.7f,.32f,1},{.3f,.7f,.32f,1}};
-LineBuffer& buffer=*new (storage+bufferOffset) LineBuffer{};
+LineBuffer& buffer=*new (gradeStorage+bufferOffset) LineBuffer{};
 void* reserveLines(size_t bytes,size_t alignment){
     assert(alignment==32);
     ++allocations;
@@ -28,7 +30,12 @@ void original(uintptr_t site){
     buffer.size=29;
     std::fill_n(buffer.data,buffer.size,green);
 }
-void setField(size_t offset,int value){std::memcpy(storage+offset,&value,sizeof value);}
+template<typename T> void setField(size_t offset,T value){
+    std::memcpy(storage+offset,&value,sizeof value);
+}
+template<typename T> void setGradeField(size_t offset,T value){
+    std::memcpy(gradeStorage+offset,&value,sizeof value);
+}
 void validatePoint(Point p,const Row& row,double radius){
     assert(std::abs(std::hypot(p.x-row.x,p.z-row.z)-radius)<1e-10);
     assert(p.y==row.mark && p.pad==p.z);
@@ -149,26 +156,27 @@ int main(){
     visibilityReady=true;
     hiddenGroupMask=0b100;
     assert(!groupHidden(testSite,0) && groupHidden(testSite,2) && !groupHidden(testSite+1,2));
-    setField(0x1b14,2);
-    setField(0x1b18,20);
-    setField(0x1b24,1);
-    setField(0x1b28,40);
+    setField(gradeStateOffset,testGrade);
+    setGradeField(0x460,2);
+    setGradeField(0x464,20);
+    setGradeField(editedGroupOffset,1);
+    setGradeField(editedIdOffset,40);
     clearHiddenTargets(testSite);
-    assert(field<int>(testSite,0x1b14)==-1 && field<unsigned>(testSite,0x1b18)==0);
-    assert(field<int>(testSite,0x1b24)==1 && field<unsigned>(testSite,0x1b28)==40);
+    assert(field<int>(testGrade,0x460)==-1 && field<unsigned>(testGrade,0x464)==0);
+    assert(field<int>(testGrade,editedGroupOffset)==1 && field<unsigned>(testGrade,editedIdOffset)==40);
     alignas(32) unsigned char items[2*0x120]{};
     unsigned kind=6;
     std::memcpy(items+0x120+0x70,&kind,sizeof kind);
-    auto* queued=new (storage+0x16cb0) StickDrawItems{items,2,2};
-    assert(!omitShaft(testSite,queued,testSite+0x13d4) && queued->count==2);
-    assert(omitShaft(testSite,queued,testSite+0x13d4+2*12) && queued->count==1);
-    assert(!omitShaft(testSite,queued,testSite+0x13d4+2*12) && queued->count==1);
+    auto* queued=new (storage+0x124a0) StickDrawItems{items,2,2};
+    assert(!omitShaft(testSite,queued,testSite+groupColourOffset) && queued->count==2);
+    assert(omitShaft(testSite,queued,testSite+groupColourOffset+2*12) && queued->count==1);
+    assert(!omitShaft(testSite,queued,testSite+groupColourOffset+2*12) && queued->count==1);
     selectVisibilitySite(0);
     engineStorage={reserveLines,freeLines};
     originalBuild=reinterpret_cast<void*>(&original);
-    setField(0xa88,1);
-    setField(0x1a50,8);
-    setField(0x1a58,0u);
+    setField(gradeToolOffset,1);
+    setGradeField(revisionOffset,8);
+    setGradeField(selectedGroupOffset,0u);
     Group g{};
     g.road=true;
     g.count=3;
@@ -231,24 +239,24 @@ int main(){
         for(int i=0;i<29;i++) assert(!std::memcmp(&buffer.data[i],&green,sizeof(Line)));
         assert(!std::memcmp(buffer.data+29,ready.lines.data(),ready.lines.size()*sizeof(Line)));
     }
-    setField(0x1a58,1u);
+    setGradeField(selectedGroupOffset,1u);
     drawGrade(testSite);
     assert(buffer.size==29);
-    setField(0x1a58,0u);
+    setGradeField(selectedGroupOffset,0u);
     drawGrade(testSite);
     assert(buffer.size==29+ready.lines.size());
     multiplayer=1;
     drawGrade(testSite);
     assert(buffer.size==29);
     multiplayer=0;
-    setField(0x1a50,9);
+    setGradeField(revisionOffset,9);
     drawGrade(testSite);
     assert(buffer.size==29);
-    setField(0x1a50,8);
-    setField(0xa88,0);
+    setGradeField(revisionOffset,8);
+    setField(gradeToolOffset,0);
     drawGrade(testSite);
     assert(buffer.size==29);
-    setField(0xa88,1);
+    setField(gradeToolOffset,1);
     ready.lines.clear();
     drawGrade(testSite);
     assert(buffer.size==29);

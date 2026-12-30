@@ -1,11 +1,13 @@
 #pragma once
 #include "grade_lines.h"
 
-// Same group and persistent ID used by the height editor on 8bc760ee0dcf.
+// Read the same target as the game's grade-stick height editor.
 bool editor(uintptr_t site,unsigned& group,unsigned& id){
     __try {
-        group=field<unsigned>(site,0x1b24);
-        id=field<unsigned>(site,0x1b28);
+        const auto grade=gradeState(site);
+        if(!grade) return false;
+        group=field<unsigned>(grade,editedGroupOffset);
+        id=field<unsigned>(grade,editedIdOffset);
         return group<8 && group==selectedStickGroup(site) && id!=0 && !groupHidden(site,group);
     } __except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }

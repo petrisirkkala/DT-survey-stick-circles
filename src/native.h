@@ -1,24 +1,24 @@
 #pragma once
 // Included inside survey.cpp's private namespace. These RVAs are specific to
-// Dirt Town 0.2.0, game id 8bc760ee0dcf. All changes to the call site belong
+// Dirt Town staging5, game id d92831bb5c11. All changes to the call site belong
 // to Community Loader. Do not retain game pointers across calls.
-constexpr uint32_t gradeCall=0xeacee6, buildLines=0x11ca4b0;
-constexpr uint32_t alignedNew=0x1cfaa80, alignedDelete=0x1cfa980;
-constexpr size_t bufferOffset=0x16da0;
+constexpr uint32_t gradeCall=0xd90831, buildLines=0x10b43a0;
+constexpr uint32_t alignedNew=0x1b24d70, alignedDelete=0x1b24c70;
+constexpr size_t bufferOffset=0x928;
+constexpr size_t otherGradeModeOffset=0x940;
 using BuildLines=void (*)(uintptr_t);
 void* originalBuild=nullptr;
 Storage engineStorage{};
 
 bool compatibleLayout(){
     // Producer clears size, writes 96 bytes and grows via aligned new/delete.
-    // Renderer reads the same array and subtracts the active camera position.
+    // Staging5 moved the line array into the grade state at site+0x910.
     const auto code=api->game;
     return code && api->HookCall &&
-        !std::memcmp(code+0x11ca51b,"\x48\xc7\x81\xa8\x6d\x01\x00\x00\x00\x00\x00",11) &&
-        !std::memcmp(code+0x11caa7c,"\xc5\xfd\x11\x1a\xc5\xfd\x11\x42\x20\xc5\xfc\x11\x4a\x40",14) &&
-        !std::memcmp(code+0x11caf10,"\xe8\x6b\xfb\xb2\x00",5) &&
-        !std::memcmp(code+0x11cafb5,"\xe8\xc6\xf9\xb2\x00",5) &&
-        !std::memcmp(code+0xcb7708,"\x48\x8b\x85\xa0\x6d\x01\x00",7);
+        !std::memcmp(code+0x10b440d,"\x48\x8b\x99\x10\x09\x00\x00\x48\xc7\x83\x30\x09\x00\x00\x00\x00\x00\x00",18) &&
+        !std::memcmp(code+0x10b4995,"\xc5\xfd\x11\x2a\xc5\xfd\x11\x52\x20\xc5\xfc\x11\x42\x40",14) &&
+        !std::memcmp(code+0x10b4e3f,"\xe8\x2c\xff\xa6\x00",5) &&
+        !std::memcmp(code+0x10b4ee4,"\xe8\x87\xfd\xa6\x00",5);
 }
 
 void appendGuides(uintptr_t site){
@@ -28,12 +28,13 @@ void appendGuides(uintptr_t site){
     AcquireSRWLockShared(&batchLock);
     __try {
         int player=-1;
-        if(ready.site==site && !ready.lines.empty() &&
-           field<int>(site,0x1a50)==ready.revision &&
-           selectedStickGroup(site)==ready.group &&
-           field<int>(site,0xa88)==1 && !field<unsigned char>(site,0x16db8) &&
+        const auto grade=gradeState(site);
+        if(grade && ready.site==site && !ready.lines.empty() &&
+           field<int>(grade,revisionOffset)==ready.revision &&
+           field<unsigned>(grade,selectedGroupOffset)==ready.group &&
+           field<int>(site,gradeToolOffset)==1 && !field<unsigned char>(grade,otherGradeModeOffset) &&
            !api->Session(&player)) {
-            auto& target=*reinterpret_cast<LineBuffer*>(site+bufferOffset);
+            auto& target=*reinterpret_cast<LineBuffer*>(grade+bufferOffset);
             base=target.size;
             if(append(target,ready.lines,engineStorage)){
                 added=ready.lines.size();

@@ -1,11 +1,11 @@
 name = "Survey Stick Circles"
-version = "0.7.3"
+version = "0.7.4-staging5"
 description = "Tap Space or Xbox Back to toggle circles. Hold to adjust radii for the edited stick or its group."
-loader = "4.0"
+loader = "4.1.7"
 enabled = true
 needs = ["stick_circles.dll"]
 events = ["tick", "frame"]
-game = ["8bc760ee0dcf"]
+game = ["d92831bb5c11"]
 
 [[setting]]
 name = "toggle"

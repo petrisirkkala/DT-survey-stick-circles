@@ -21,18 +21,21 @@ bool groupHidden(uintptr_t site,unsigned group){
 }
 
 bool editedGroupHidden(uintptr_t site){
-    return site && visibilityReady && hiddenGroupMask &&
-           groupHidden(site,field<unsigned>(site,0x1b24));
+    if(!site || !visibilityReady || !hiddenGroupMask) return false;
+    const auto grade=gradeState(site);
+    return grade && groupHidden(site,field<unsigned>(grade,editedGroupOffset));
 }
 
 void clearHiddenTargets(uintptr_t site){
     if(!hiddenGroupMask || visibilitySite!=site) return;
     __try {
+        const auto grade=gradeState(site);
+        if(!grade) return;
         // Same empty group/ID pair as the game's normal targeting and editor.
         constexpr uint64_t noTarget=0xffffffff;
-        for(size_t offset:{size_t(0x1b14),size_t(0x1b1c),size_t(0x1b24)})
-            if(groupHidden(site,field<unsigned>(site,offset)))
-                std::memcpy(reinterpret_cast<void*>(site+offset),&noTarget,sizeof noTarget);
+        for(size_t offset:{size_t(0x460),size_t(0x468),editedGroupOffset})
+            if(groupHidden(site,field<unsigned>(grade,offset)))
+                std::memcpy(reinterpret_cast<void*>(grade+offset),&noTarget,sizeof noTarget);
     } __except(EXCEPTION_EXECUTE_HANDLER) {
         visibilityHooks=false;
         api->Log(mod,"Group visibility disabled after a targeting exception");
@@ -40,8 +43,9 @@ void clearHiddenTargets(uintptr_t site){
 }
 
 void* pickOriginal=nullptr;
-void pickVisibleStick(uintptr_t site){
-    reinterpret_cast<void(*)(uintptr_t)>(pickOriginal)(site);
+void pickVisibleStick(uintptr_t site,uint8_t rayValid,const void* camera,const void* ray){
+    reinterpret_cast<void(*)(uintptr_t,uint8_t,const void*,const void*)>(pickOriginal)(
+        site,rayValid,camera,ray);
     clearHiddenTargets(site);
 }
 
@@ -51,10 +55,10 @@ void* shaftDetailsOriginal=nullptr;
 void* markDetailsOriginal=nullptr;
 
 bool omitShaft(uintptr_t site,StickDrawItems* items,uintptr_t groupColour){
-    const uintptr_t colours=site+0x13d4;
+    const uintptr_t colours=site+groupColourOffset;
     if(!hiddenGroupMask || groupColour<colours || groupColour-colours>=8*12 ||
        (groupColour-colours)%12 || !groupHidden(site,unsigned((groupColour-colours)/12)) ||
-       uintptr_t(items)!=site+0x16cb0) return false;
+       uintptr_t(items)!=site+0x124a0) return false;
     __try {
         // The builder just appended one plain 0x120-byte shaft record.
         if(!items->data || !items->count || items->count>items->capacity ||
@@ -88,7 +92,7 @@ void drawMarkDetails(uintptr_t site,StickDrawItems* items,uintptr_t transform,fl
             markDetailsOriginal)(site,items,transform,height,colour,motion,type);
 }
 
-void* placementOriginals[3]{};
+void* placementOriginals[2]{};
 template<size_t slot>
 bool canPlaceVisibleStick(uintptr_t site,void* output){
     if(hiddenGroupMask && groupHidden(site,selectedStickGroup(site))) return false;
@@ -126,19 +130,19 @@ int groupVisibilityButton(const char* label,int style,uint8_t flags,float pad,
     const auto button=reinterpret_cast<NativeButton>(removeButtonOriginal);
     if(visibilityHooks && visibilityReady && pauseSite && pauseSite==visibilitySite && pauseGroup<8){
         const auto* game=api->game;
-        const auto raw=reinterpret_cast<uint64_t(*)()>(game+0x1849490)();
+        const auto raw=reinterpret_cast<uint64_t(*)()>(game+0x171e090)();
         const auto cursor=std::bit_cast<NativePoint>(raw);
-        const auto setCursor=reinterpret_cast<void(*)(const NativePoint*)>(game+0x18494b0);
-        const auto measure=reinterpret_cast<float(*)(const char*,float,const char*,float)>(game+0x137a970);
-        const auto scale=reinterpret_cast<float(*)()>(game+0x18440b0)();
+        const auto setCursor=reinterpret_cast<void(*)(const NativePoint*)>(game+0x171e0b0);
+        const auto measure=reinterpret_cast<float(*)(const char*,float,const char*,float)>(game+0x1245f00);
+        const auto scale=reinterpret_cast<float(*)()>(game+0x1718cb0)();
         const bool hidden=groupHidden(pauseSite,pauseGroup);
         const char* toggle=hidden?"Show###stick_visibility":"Hide###stick_visibility";
         const NativePoint left{cursor.x-measure(toggle,pad,nullptr,0)-8*scale,cursor.y};
         setCursor(&left);
-        reinterpret_cast<void(*)(unsigned)>(game+0x1864ea0)(0x5343);
+        reinterpret_cast<void(*)(unsigned)>(game+0x1739aa0)(0x5343);
         const bool clicked=button(toggle,style,flags,pad,nullptr,0)!=0;
         captureMapGroup(pauseGroup);
-        reinterpret_cast<void(*)()>(game+0x18746b0)();
+        reinterpret_cast<void(*)()>(game+0x17492b0)();
         setCursor(&cursor);
         if(clicked){
             hiddenGroupMask.fetch_xor(1u<<pauseGroup);
@@ -153,15 +157,14 @@ int groupVisibilityButton(const char* label,int style,uint8_t flags,float pad,
 }
 
 bool installGroupVisibility(){
-    return api->HookCall(mod,0x11c9ef8,0x11c7760,reinterpret_cast<void*>(&drawShaftDetails),&shaftDetailsOriginal) &&
-           api->HookCall(mod,0x11c9f2a,0x11c7950,reinterpret_cast<void*>(&drawMarkDetails),&markDetailsOriginal) &&
-           api->HookCall(mod,0xd26463,0x11c6940,reinterpret_cast<void*>(&pickVisibleStick),&pickOriginal) &&
-           api->HookCall(mod,0x11c6185,0x11c4ac0,reinterpret_cast<void*>(&canPlaceVisibleStick<0>),&placementOriginals[0]) &&
-           api->HookCall(mod,0x11c6811,0x11c4ac0,reinterpret_cast<void*>(&canPlaceVisibleStick<1>),&placementOriginals[1]) &&
-           api->HookCall(mod,0x11cb3e5,0x11c4ac0,reinterpret_cast<void*>(&canPlaceVisibleStick<2>),&placementOriginals[2]) &&
-           api->HookCall(mod,0x97ec9b,0x11c6490,reinterpret_cast<void*>(&editVisibleTarget<0>),&targetActionOriginals[0]) &&
-           api->HookCall(mod,0x97c8e8,0x11c61f0,reinterpret_cast<void*>(&editVisibleTarget<1>),&targetActionOriginals[1]) &&
-           api->HookCall(mod,0x12b2ad8,0x12b09c0,reinterpret_cast<void*>(&pauseLayout),&pauseLayoutOriginal) &&
-           api->HookCall(mod,0x12b4e47,0x1864ea0,reinterpret_cast<void*>(&pauseGroupId),&pauseGroupOriginal) &&
-           api->HookCall(mod,0x12b4ea5,0x137aaf0,reinterpret_cast<void*>(&groupVisibilityButton),&removeButtonOriginal);
+    return api->HookCall(mod,0x10b3e3a,0x10b1ce0,reinterpret_cast<void*>(&drawShaftDetails),&shaftDetailsOriginal) &&
+           api->HookCall(mod,0x10b3e6a,0x10b1ed0,reinterpret_cast<void*>(&drawMarkDetails),&markDetailsOriginal) &&
+           api->HookCall(mod,0xc44fd0,0x10b0f00,reinterpret_cast<void*>(&pickVisibleStick),&pickOriginal) &&
+           api->HookCall(mod,0x10b0db1,0x10af760,reinterpret_cast<void*>(&canPlaceVisibleStick<0>),&placementOriginals[0]) &&
+           api->HookCall(mod,0x10b520a,0x10af760,reinterpret_cast<void*>(&canPlaceVisibleStick<1>),&placementOriginals[1]) &&
+           api->HookCall(mod,0x92ea6d,0x10b0ae0,reinterpret_cast<void*>(&editVisibleTarget<0>),&targetActionOriginals[0]) &&
+           api->HookCall(mod,0x9237a2,0x10b0830,reinterpret_cast<void*>(&editVisibleTarget<1>),&targetActionOriginals[1]) &&
+           api->HookCall(mod,0x1185f0b,0x1184900,reinterpret_cast<void*>(&pauseLayout),&pauseLayoutOriginal) &&
+           api->HookCall(mod,0x1187d39,0x1739aa0,reinterpret_cast<void*>(&pauseGroupId),&pauseGroupOriginal) &&
+           api->HookCall(mod,0x1187d97,0x1246060,reinterpret_cast<void*>(&groupVisibilityButton),&removeButtonOriginal);
 }

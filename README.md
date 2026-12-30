@@ -1,4 +1,4 @@
-# Survey Stick Circles 0.7.3
+# Survey Stick Circles 0.7.4-staging5
 
 Adds two adjustable horizontal distance guides to grade sticks in Dirt Town.
 The game renders them alongside its green grade lines, using the same camera
@@ -65,27 +65,34 @@ Deleting a save in Dirt Town removes its matching TSV after the game
 successfully deletes the save. When moving a save externally, move both
 files to keep the guide and group settings.
 
-## Installation
+## Install on staging5
 
-Tested with Dirt Town 0.2.0 build `8bc760ee0dcf` on Windows x64. The native
-integration is tied to this game build and uses Community Loader 4.0.12.
+This prerelease targets Dirt Town staging5 build `d92831bb5c11`
+(Steam build `27700264`) on Windows x64. For the public Steam branch, use
+the [stable release](https://github.com/petrisirkkala/DT-survey-stick-circles/releases/latest).
 
-1. Install [Dirt Town Community Loader 4.0.12](https://github.com/Fabinext/DirtTownCommunityLoader/releases/tag/v4.0.12)
-   in the Dirt Town installation folder.
-2. Close Dirt Town and extract the mod ZIP into the game's `mods` folder.
-   In Steam, **Manage → Browse local files** opens the game folder. Check
-   that `mods/stick_circles/` contains `mod.toml` and `stick_circles.dll`.
-3. Start the game. Check for **Survey Stick Circles** in **Loader Mods**, or
-   look for `0.7.3 ready` in `mods/modloader.log`.
+1. Close Dirt Town. In Steam, open the game's **Properties → Game Versions
+   & Betas**, select **staging5**, and let Steam finish updating.
+2. Open **Manage → Browse local files** in Steam. Download
+   `DirtTownModLoader_4.1.7.zip` from the loader release and put its
+   `version.dll` next to `dirttown.exe`. If you already use Community Loader,
+   keep a copy of its `version.dll` outside the game folder so you can restore
+   it when returning to the public branch. [Dirt Town Mod Loader 4.1.7](https://github.com/veilednet/DirtTownModLoader/releases/tag/v4.1.7)
+3. Extract the mod ZIP into the game's `mods` folder. If upgrading, replace
+   the files in the existing `mods/stick_circles/` folder. Check that this
+   folder contains `mod.toml` and `stick_circles.dll`.
+   [Survey-Stick-Circles-0.7.4-staging5.zip](https://github.com/petrisirkkala/DT-survey-stick-circles/releases/download/v0.7.4-staging5/Survey-Stick-Circles-0.7.4-staging5.zip)
+4. Start the game. In `mods/modloader.log`, check for game ID
+   `d92831bb5c11` and the line `0.7.4-staging5 ready`.
 
-To update the mod, close the game before replacing its files. The loader
-keeps the previous DLL loaded until the game exits.
+If Steam updates staging5 to another game build, the loader skips this
+release until a compatible mod build is available.
 
 ## Credits
 
 - **Petri Sirkkala** designed the mod and tested it in Dirt Town.
 - **OpenAI Codex** implemented the mod and wrote its automated tests.
-- Thanks to **veilednet**, **Fabinext** and the Community Loader contributors
+- Thanks to **veilednet**, **Darkwiiyou**, **Fabinext** and the loader contributors
   for the loader, code-mod SDK and paper UI helpers. [Loader license](loader-license.txt) · [SDK license](sdk/LICENSE)
 - Thanks to **Omar Cornut** and the Dear ImGui contributors. [Dear ImGui license](third_party/imgui-1.92.9-docking/LICENSE.txt)
 - Survey and topology code builds on the earlier Grade Subdivision work in this project. [Project license](LICENSE)
@@ -97,13 +104,13 @@ toolchain. The output folder is `stick_circles`. Run `test_native.cmd` to
 build the DLL and exercise the native submission path with a mock site.
 
 The **Build Survey Stick Circles** workflow builds and runs the native tests
-on Windows for pushes and pull requests targeting `main`. You can also run it
+on Windows for pushes and pull requests targeting `staging5`. You can also run it
 manually from **Actions**. Download the `survey-stick-circles-windows-x64`
 artifact and extract it to get the installable ZIP.
 
 Push a tag that matches the version in `stick_circles/mod.toml`, such as
-`v0.7.3`, to attach that build's ZIP to a draft GitHub Release. Review the
-draft in **Releases** and publish it when ready.
+`v0.7.4-staging5`, to attach that build's ZIP to a draft GitHub prerelease.
+Review the draft in **Releases** and publish it when ready.
 
 `ML_TICK` copies the validated survey. `ML_FRAME` reads the editor selection
 and publishes world-space segments when the selection or survey changes.

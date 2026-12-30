@@ -39,25 +39,27 @@ struct PauseMap {
     }
 };
 
-constexpr uint32_t pauseMapCall=0x12b8150, drawPauseMap=0x12ed490;
+constexpr uint32_t pauseMapCall=0x118b49a, drawPauseMap=0x11ba5d0;
 void* originalPauseMap=nullptr;
 
 void drawMapSticks(void* draw,uintptr_t site,NativePoint origin,NativePoint size,unsigned group){
     __try {
-        const auto sticks=field<Area>(site,0x1650+group*0x20);
+        const auto grade=gradeState(site);
+        if(!grade) return;
+        const auto sticks=field<Area>(grade,group*sizeof(Area));
         if(!sticks.rows || sticks.count>limit || sticks.count>sticks.capacity) return;
-        const PauseMap map{origin,size,field<float>(site,0x3a24),field<int>(site,0x2c20),
-                           field<int>(site,0x2c24),field<int>(site,0x2c28),field<int>(site,0x2c2c)};
-        const float scale=reinterpret_cast<float(*)()>(api->game+0x18440b0)();
+        const PauseMap map{origin,size,field<float>(site,0x1c64),field<int>(site,0x10f8),
+                           field<int>(site,0x10fc),field<int>(site,0x1100),field<int>(site,0x1104)};
+        const float scale=reinterpret_cast<float(*)()>(api->game+0x1718cb0)();
         const float radius=std::clamp(scale*3.f,2.5f,6.f);
         unsigned colour=0xff000000;
         for(unsigned channel=0;channel<3;++channel){
-            float value=field<float>(site,0x13d4+12*group+4*channel);
+            float value=field<float>(site,groupColourOffset+12*group+4*channel);
             if(!std::isfinite(value)) return;
             colour|=unsigned(std::lround(255*std::clamp(value,0.f,1.f)))<<(8*channel);
         }
         const auto circle=reinterpret_cast<void(*)(void*,const NativePoint*,float,unsigned,int)>(
-            api->game+0x18a45e0);
+            api->game+0x17791e0);
         for(size_t i=0;i<sticks.count;++i){
             const auto& stick=sticks.rows[i];
             NativePoint point{};

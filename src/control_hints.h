@@ -1,10 +1,10 @@
 #pragma once
 
-// 8bc760ee0dcf. The HUD calls this builder for the expanded Grade sticks
+// The HUD calls this builder for the expanded Grade sticks
 // controls before it measures and lays out the list.
-constexpr uint32_t gradeControlsCall=0x13304b7;
-constexpr uint32_t buildGradeControls=0x132d720;
-constexpr uint32_t appendControlRow=0x131c8a0;
+constexpr uint32_t gradeControlsCall=0x120093e;
+constexpr uint32_t buildGradeControls=0x11f23a0;
+constexpr uint32_t appendControlRow=0x11f1fb0;
 void* originalGradeControls=nullptr;
 bool controlHintsFault=false;
 
@@ -49,7 +49,7 @@ ControlRows* gradeControlsWithHints(ControlRows* rows,uintptr_t site,uint8_t inp
 }
 
 bool installControlHints(){
-    constexpr uint8_t expected[]{0x41,0x54,0x55,0x57,0x56,0x53,0x48,0x81,0xec,0xa0,0x00,0x00};
+    constexpr uint8_t expected[]{0x55,0x57,0x56,0x53,0x48,0x81,0xec,0xc8,0x00,0x00,0x00};
     if(std::memcmp(api->game+appendControlRow,expected,sizeof expected))
         return false;
     return api->HookCall(mod,gradeControlsCall,buildGradeControls,

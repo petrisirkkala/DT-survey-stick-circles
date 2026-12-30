@@ -2,10 +2,10 @@ name: Build Survey Stick Circles
 
 on:
   push:
-    branches: [main]
+    branches: [staging5]
     tags: ['v*']
   pull_request:
-    branches: [main]
+    branches: [staging5]
   workflow_dispatch:
 
 permissions:
@@ -53,7 +53,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh release create "$GITHUB_REF_NAME" \
-            --verify-tag --draft \
+            --verify-tag --draft --prerelease \
             --title "Survey Stick Circles ${GITHUB_REF_NAME#v}" \
             --generate-notes \
             "Survey-Stick-Circles-${GITHUB_REF_NAME#v}.zip"

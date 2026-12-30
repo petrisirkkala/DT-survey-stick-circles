@@ -1,18 +1,19 @@
 #pragma once
 
-// 8bc760ee0dcf. Both of the game's action tables dispatch player.grid
-// (action 27) to the same settings toggle. The dispatcher takes a context
-// whose first member is the active site.
-constexpr uint32_t dispatch=0x9669f0;
+// Staging5 uses both the dispatcher and a wrapper that delegates to it.
+// The first member of their context is the active site.
 constexpr uint8_t gradeGridAction=27;
 constexpr std::array<uint32_t,8> dispatchCalls{
-    0x968c47,0x969108,0x9695d5,0x969b52,0x978fc9,0x97b4a0,0x97ff3e,0x980872
+    0x918633,0x923ec6,0x918fac,0x93000c,0x918111,0x9190d5,0x92abc9,0x92fb85
+};
+constexpr std::array<uint32_t,dispatchCalls.size()> dispatchTargets{
+    0x915f00,0x915f00,0x917ad0,0x917ad0,0x917ad0,0x917ad0,0x917ad0,0x917ad0
 };
 void* dispatchOriginals[dispatchCalls.size()]{};
 
 bool editingStick(uintptr_t site){
     unsigned group,id;
-    return site && field<int>(site,0xa88)==1 && editor(site,group,id);
+    return site && field<int>(site,gradeToolOffset)==1 && editor(site,group,id);
 }
 
 bool captureGrid(uintptr_t context,uint8_t action){
@@ -38,9 +39,9 @@ void controllerAction(uintptr_t context,uint8_t action,int flags){
 
 // The game can also apply grade edits directly from the input loop. Keep
 // adjustments, mode changes and Done from changing the stick under the panel.
-constexpr std::array<uint32_t,3> heightCalls{0x970d91,0x980a48,0x980cd0};
-constexpr std::array<uint32_t,3> editCalls{0x97f8c4,0x980edc,0x979e21};
-constexpr std::array<uint32_t,3> editTargets{0x11c63f0,0x11c63f0,0x11c6540};
+constexpr std::array<uint32_t,3> heightCalls{0x91f496,0x92f49a,0x93037c};
+constexpr std::array<uint32_t,3> editCalls{0x92f5ad,0x92e48c,0x8f70a9};
+constexpr std::array<uint32_t,3> editTargets{0x10b0a40,0x10b0ba0,0x10b0ba0};
 void* heightOriginals[heightCalls.size()]{};
 void* editOriginals[editCalls.size()]{};
 
@@ -71,10 +72,10 @@ bool installController(){
         reinterpret_cast<void*>(&controllerEdit<2>)
     };
     for(size_t i=0;i<dispatchCalls.size();++i)
-        if(!api->HookCall(mod,dispatchCalls[i],dispatch,const_cast<void*>(dispatcherHooks[i]),
+        if(!api->HookCall(mod,dispatchCalls[i],dispatchTargets[i],const_cast<void*>(dispatcherHooks[i]),
                           &dispatchOriginals[i])) return false;
     for(size_t i=0;i<heightCalls.size();++i)
-        if(!api->HookCall(mod,heightCalls[i],0x11c62f0,const_cast<void*>(heightHooks[i]),
+        if(!api->HookCall(mod,heightCalls[i],0x10b0930,const_cast<void*>(heightHooks[i]),
                           &heightOriginals[i])) return false;
     for(size_t i=0;i<editCalls.size();++i)
         if(!api->HookCall(mod,editCalls[i],editTargets[i],const_cast<void*>(editHooks[i]),
