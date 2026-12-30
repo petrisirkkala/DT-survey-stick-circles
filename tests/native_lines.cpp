@@ -168,6 +168,7 @@ int main(){
     originalBuild=reinterpret_cast<void*>(&original);
     setField(0xa88,1);
     setField(0x1a50,8);
+    setField(0x1a58,0u);
     Group g{};
     g.road=true;
     g.count=3;
@@ -177,6 +178,7 @@ int main(){
     checkRadiiPersistence(g);
     ready.site=testSite;
     ready.revision=8;
+    ready.group=0;
     auto select=[](unsigned id)->std::optional<Radii>{
         if(id==40) return defaultRadii;
         return {};
@@ -229,6 +231,12 @@ int main(){
         for(int i=0;i<29;i++) assert(!std::memcmp(&buffer.data[i],&green,sizeof(Line)));
         assert(!std::memcmp(buffer.data+29,ready.lines.data(),ready.lines.size()*sizeof(Line)));
     }
+    setField(0x1a58,1u);
+    drawGrade(testSite);
+    assert(buffer.size==29);
+    setField(0x1a58,0u);
+    drawGrade(testSite);
+    assert(buffer.size==29+ready.lines.size());
     multiplayer=1;
     drawGrade(testSite);
     assert(buffer.size==29);

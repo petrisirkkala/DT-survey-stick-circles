@@ -6,7 +6,7 @@ bool editor(uintptr_t site,unsigned& group,unsigned& id){
     __try {
         group=field<unsigned>(site,0x1b24);
         id=field<unsigned>(site,0x1b28);
-        return group<8 && id!=0 && !groupHidden(site,group);
+        return group<8 && group==selectedStickGroup(site) && id!=0 && !groupHidden(site,group);
     } __except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
 #include "stick_radii.h"
@@ -47,6 +47,7 @@ std::optional<Radii> displayedRadii(const StickRadii& radii,const RadiusPanel& p
 struct Batch {
     uintptr_t site{};
     int revision{};
+    unsigned group{};
     std::vector<Line> lines;
 };
 SRWLOCK batchLock=SRWLOCK_INIT;
@@ -60,6 +61,7 @@ void publish(Batch& next) {
 void frame(uintptr_t site){
     static uintptr_t lastSite=0;
     static int lastRevision=0;
+    static unsigned lastGroup=8;
     static Survey view{};
     static Batch next{};
     static RadiusPanel panel{};
@@ -109,6 +111,11 @@ void frame(uintptr_t site){
         panel.close();
         panelSite=0;
         return;
+    }
+    const unsigned selectedGroup=selectedStickGroup(site);
+    if(selectedGroup!=lastGroup){
+        changed=true;
+        lastGroup=selectedGroup;
     }
     const bool newSite=lastSite!=view.site || lastRevision>view.revision;
     if(!radiiLoaded){
@@ -183,10 +190,11 @@ void frame(uintptr_t site){
     if(!changed) return;
     next.site=site;
     next.revision=view.revision;
+    next.group=selectedGroup;
     next.lines.clear();
-    if(visible) for(unsigned group=0;group<8;group++)
-        addGroup(next.lines,view.groups[group],[&](unsigned id){
-            return displayedRadii(radii,panel,group,id,radii.visible(group,id));
+    if(visible && selectedGroup<std::size(view.groups))
+        addGroup(next.lines,view.groups[selectedGroup],[&](unsigned id){
+            return displayedRadii(radii,panel,selectedGroup,id,radii.visible(selectedGroup,id));
         });
     publish(next);
     active=true;

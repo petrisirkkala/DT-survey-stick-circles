@@ -1,5 +1,5 @@
 name = "Survey Stick Circles"
-version = "0.7.2"
+version = "0.7.3"
 description = "Tap Space or Xbox Back to toggle circles. Hold to adjust radii for the edited stick or its group."
 loader = "4.0"
 enabled = true

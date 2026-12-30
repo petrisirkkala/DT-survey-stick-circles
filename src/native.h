@@ -30,6 +30,7 @@ void appendGuides(uintptr_t site){
         int player=-1;
         if(ready.site==site && !ready.lines.empty() &&
            field<int>(site,0x1a50)==ready.revision &&
+           selectedStickGroup(site)==ready.group &&
            field<int>(site,0xa88)==1 && !field<unsigned char>(site,0x16db8) &&
            !api->Session(&player)) {
             auto& target=*reinterpret_cast<LineBuffer*>(site+bufferOffset);

@@ -34,6 +34,11 @@ template<class T> T field(uintptr_t site, size_t offset) {
     return value;
 }
 
+// Current Grade sticks group, including when no individual stick is being edited.
+unsigned selectedStickGroup(uintptr_t site) {
+    return field<unsigned>(site,0x1a58);
+}
+
 // Only copied survey data crosses from the simulation to the input callback.
 SRWLOCK guard=SRWLOCK_INIT;
 Survey published{}, working{};
@@ -156,7 +161,7 @@ BOOL WINAPI DllMain(HINSTANCE,DWORD reason,LPVOID) {
                 const bool saveCleanup=installSaveCleanup();
                 visibilityHooks=installGroupVisibility();
                 mapPreviewReady=visibilityHooks && installMapPreview();
-                api->Log(mod,"0.7.2 ready. Back %s. F1 hints %s. Save cleanup %s. Group visibility %s. Map preview %s",
+                api->Log(mod,"0.7.3 ready. Back %s. F1 hints %s. Save cleanup %s. Group visibility %s. Map preview %s",
                          controllerReady?"enabled":"unavailable",controlHints?"enabled":"unavailable",
                          saveCleanup?"enabled":"unavailable",visibilityHooks?"enabled":"unavailable",
                          mapPreviewReady?"enabled":"unavailable");

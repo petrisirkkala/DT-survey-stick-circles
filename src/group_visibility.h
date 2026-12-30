@@ -91,7 +91,7 @@ void drawMarkDetails(uintptr_t site,StickDrawItems* items,uintptr_t transform,fl
 void* placementOriginals[3]{};
 template<size_t slot>
 bool canPlaceVisibleStick(uintptr_t site,void* output){
-    if(hiddenGroupMask && groupHidden(site,field<unsigned>(site,0x1a58))) return false;
+    if(hiddenGroupMask && groupHidden(site,selectedStickGroup(site))) return false;
     return reinterpret_cast<bool(*)(uintptr_t,void*)>(placementOriginals[slot])(site,output);
 }
 
