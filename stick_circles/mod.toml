@@ -1,5 +1,5 @@
 name = "Survey Stick Circles"
-version = "0.8.0-staging5"
+version = "0.8.1-staging5"
 description = "Place sticks using a ruler and rings. Press Caps Lock or hold Xbox Back to toggle the preview. Edit a stick to adjust its circles."
 loader = "4.1.7"
 enabled = true

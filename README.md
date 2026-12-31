@@ -1,4 +1,4 @@
-# Survey Stick Circles 0.8.0-staging5
+# Survey Stick Circles 0.8.1-staging5
 
 Use the cyan ruler to space grade sticks along a road, turn a square corner
 or lay out a pad. Adjustable orange and yellow rings help you repeat a gap
@@ -80,7 +80,7 @@ only one or two sticks uses full circles.
 
 In multiplayer, the Show/Hide preference is local to each player and is
 remembered by group colour across sessions. Each single-player save keeps
-its own group visibility settings.
+its own group visibility settings. Removing a group clears its hidden state. Older single-player saves with hidden empty groups are repaired automatically.
 
 ![Valley pause screen with the pointer over the green group's highlighted Hide button and its sticks marked on the map](docs/grade-stick-groups-valley.png)
 
@@ -111,9 +111,9 @@ the [stable release](https://github.com/petrisirkkala/DT-survey-stick-circles/re
 3. Extract the mod ZIP into the game's `mods` folder. If upgrading, replace
    the files in the existing `mods/stick_circles/` folder. Check that this
    folder contains `mod.toml` and `stick_circles.dll`.
-   [Survey-Stick-Circles-0.8.0-staging5.zip](https://github.com/petrisirkkala/DT-survey-stick-circles/releases/download/v0.8.0-staging5/Survey-Stick-Circles-0.8.0-staging5.zip)
+   [Survey-Stick-Circles-0.8.1-staging5.zip](https://github.com/petrisirkkala/DT-survey-stick-circles/releases/download/v0.8.1-staging5/Survey-Stick-Circles-0.8.1-staging5.zip)
 4. Start the game. In `mods/modloader.log`, check for game ID
-   `d92831bb5c11` and the line `0.8.0-staging5 ready`.
+   `d92831bb5c11` and the line `0.8.1-staging5 ready`.
 
 If Steam updates staging5 to another game build, the loader skips this
 release until a compatible mod build is available.
@@ -139,7 +139,7 @@ manually from **Actions**. Download the `survey-stick-circles-windows-x64`
 artifact and extract it to get the installable ZIP.
 
 Push a tag that matches the version in `stick_circles/mod.toml`, such as
-`v0.8.0-staging5`, to attach that build's ZIP to a draft GitHub prerelease.
+`v0.8.1-staging5`, to attach that build's ZIP to a draft GitHub prerelease.
 Review the draft in **Releases** and publish it when ready.
 
 `ML_TICK` copies the validated survey. `ML_FRAME` reads the editor selection
