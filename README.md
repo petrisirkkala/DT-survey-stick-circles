@@ -1,64 +1,70 @@
 # Survey Stick Circles 0.8.0
 
-Adds two adjustable horizontal distance guides to grade sticks in Dirt Town.
-The game renders them alongside its green grade lines, using the same camera
-and visibility rules. Each guide stays level at the stick's grade mark.
+Use the cyan ruler to space grade sticks along a road, turn a square corner
+or lay out a pad. Adjustable orange and yellow rings help you repeat a gap
+in any direction. The pause map shows where each group of sticks is.
 
-The pause screen lets you show or hide stick groups in the world and preview
-their locations on the map.
+**Public Steam branch** · [Installation](#installation) · [Nexus Mods](https://www.nexusmods.com/dirttown/mods/867?tab=files)
 
-When placing or editing a stick, four cyan guide rays extend from the last
-placed or edited stick. They have ticks every 25 cm and longer marks at each
-metre. The nearest ray extends as you walk away.
+![Grade sticks arranged in a circle on a pad, with overlapping orange and yellow rings and a cyan ruler marked in metres](docs/placement-guides.png)
+
+## Place sticks 3 m apart and turn a corner
+
+1. Equip **Grade sticks** in single player. Place a stick, or aim at an
+   existing one and tap **F** to use it as your starting point.
+2. Follow a cyan line to **3 m** and place the next stick. Short marks are
+   **25 cm** apart. Longer marks show whole metres. The nearest line extends
+   as you walk, with metre labels near you.
+3. For a straight road, keep following the same line. For a **90° turn**,
+   follow either side line to the next 3 m mark.
+
+The first stick in a group uses compass directions. After that, the last two
+sticks you placed or opened for editing in that group set the direction.
+This works in both Road and Pad modes. The guides are visual aids. You place
+each stick yourself.
+
+Each line starts at 2.27 m. The nearest one extends to your distance from
+the starting stick plus 4 m, up to 100 m. Metre labels appear within 6 m
+of you, on the far side of the line.
+
+## Controls
+
+| While you are… | Action | Keyboard | Xbox |
+| --- | --- | --- | --- |
+| Placing sticks | Show or hide the ruler and preview rings | Caps Lock | Hold Back |
+| Editing a stick | Toggle that stick’s two circles | Tap Space | Tap Back |
+| Editing a stick | Adjust the radii | Hold Space | Hold Back |
+| Using the tool | Show or hide all guides for this session | Ctrl+Alt+C | — |
+
+Hold for half a second. If **Back** is bound to Grade grid, tapping it during
+placement switches the grid on release. Holding it leaves the grid unchanged.
+Expand **F1** to see the shortcuts for your current input device.
+
+## Repeat a spacing pattern
+
+The orange and yellow circles start at **1.5 m** and **3 m**. The preview
+repeats those gaps from the same centre, so the next rings are at **4.5 m**
+and **6 m**. For alternating gaps of 1 m and 1.5 m, set the radii to **1 m**
+and **2.5 m**. The rings then fall at **1, 2.5, 3.5, 5, 6 and 7.5 m**.
 
 ![Distance Guides panel and orange and yellow guide circles at Flower Hill](docs/distance-guides-flower-hill.png)
 
-## Set distance guides
+While editing a stick, hold **Space** or **Back** to open **Distance Guides**.
 
-1. Equip Grade sticks in single player. Aim at an existing stick and tap
-   **F** to edit its height.
-2. Tap **Space** or **Xbox Back** to toggle both guides for that stick.
-   The initial radii are 1.5 m in orange and 3 m in yellow. Newly placed sticks follow
-   the last guide toggle, starting with guides off.
-3. Hold either button for half a second to preview and edit that stick's radii.
-   Drag either slider, enter its radius in metres, or use left and right
-   to adjust the focused slider by 0.10 m. Enable **Apply to group** to set
-   the same radii on every existing stick in the current group, including
-   sticks with hidden guides.
-   Use the D-pad, arrow keys or **Tab** to move focus. **A**, **Enter** or
-   **Space** activates the focused checkbox or button. **Esc** or **B**
-   cancels from anywhere in the panel. Applied radii become the defaults for
-   new sticks and first-time toggles. Existing stick radii are remembered.
-   The toggle and radius defaults carry across sites for the current game session.
-4. Finish editing with the game's Done action. **Ctrl+Alt+C** temporarily
-   hides or shows all guides for the current session.
+- Drag a slider, enter a value in metres or use left and right for 0.10 m steps.
+- Choose **Apply** to change the selected stick. Tick **Apply to group** first
+  to change every stick in the group, including those with circles turned off.
+- Move focus with the D-pad, arrow keys or **Tab**. Press **A**, **Enter** or
+  **Space** to activate a checkbox or button. **Esc** or **B** cancels.
 
-The expanded **F1** controls show shortcuts for your keyboard or controller.
-While placing sticks, press **Caps Lock** or hold **Xbox Back** for half a
-second to show or hide the placement preview. If Back is bound to Grade grid,
-a tap switches the grid on release. Holding Back leaves the grid unchanged.
+New sticks follow your last circle toggle, starting with circles off. The last
+radii you applied become the defaults for new sticks and for sticks without
+saved radii. These defaults carry across sites until you close the game.
 
-Road sticks have full circles. On a triangulated Pad, arcs follow the angles
-of the incident triangles. A Pad with only one or two sticks uses full circles.
-Guides are drawn for the selected grade-stick group. Switching groups keeps
-each stick's guide visibility and radii for when you switch back.
-
-Adding a stick or opening an existing stick for editing with **F** draws four
-placement guides from that stick at 90° intervals, with a starting length of
-2.27 m. The guide axis nearest the player extends past the player's position as
-they move away from the stick. The nearest forward guide axis is selected even
-when the player is offset from it, and extends to the player's distance plus
-4 m. Short ticks mark 25 cm steps; nearby metre marks
-are labelled 1 m, 2 m, 3 m and so on. Labels lie flat beside the guide, on the
-side away from the player, with their lower edge facing the measurement origin.
-Concentric orange and yellow preview rings around the focused stick extend out
-to the visible axis length. Their radii follow a round-robin growth pattern;
-after the starting radii, the increments alternate between the first radius
-and the difference between the two radii. For starting radii of 1 m and 2.5 m,
-the rings are 1, 2.5, 3.5, 5, 6, 7.5 m, and onward.
-In Road and Pad modes, 0° points from the
-previous stick you placed or opened for editing to the current stick in the same
-group. For the first stick, 0° points north along the world's negative Z axis.
+Only the selected group’s guides appear. Each stick’s own circles sit at
+its grade mark. Road sticks have full circles. On a Pad with triangles, the
+guides follow the angles of the triangles meeting at each stick. A Pad with
+only one or two sticks uses full circles.
 
 ## Hide stick groups and preview them on the map
 
@@ -96,7 +102,7 @@ integration is tied to this game build and uses Community Loader 4.0.12.
 
 1. Install [Dirt Town Community Loader 4.0.12](https://github.com/Fabinext/DirtTownCommunityLoader/releases/tag/v4.0.12)
    in the Dirt Town installation folder.
-2. Close Dirt Town and extract the mod ZIP into the game's `mods` folder.
+2. Close Dirt Town and extract the [stable mod ZIP](https://github.com/petrisirkkala/DT-survey-stick-circles/releases/latest) into the game's `mods` folder.
    In Steam, **Manage → Browse local files** opens the game folder. Check
    that `mods/stick_circles/` contains `mod.toml` and `stick_circles.dll`.
 3. Start the game. Check for **Survey Stick Circles** in **Loader Mods**, or
