@@ -12,6 +12,13 @@ bool editor(uintptr_t site,unsigned& group,unsigned& id){
         return group<8 && group==selectedStickGroup(site) && id!=0 && !groupHidden(site,group);
     } __except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
+
+bool gradeStickToolActive(uintptr_t site){
+    __try { return site && field<int>(site,gradeToolOffset)==1; }
+    __except(EXCEPTION_EXECUTE_HANDLER){ return false; }
+}
+void resolveDeferredGridAction(uintptr_t site,bool placementMode,bool backDown,
+                               bool longHold,ULONGLONG now);
 #include "stick_radii.h"
 #include "radii_file.h"
 #include "radius_panel.h"
@@ -108,8 +115,8 @@ void frame(uintptr_t site){
     static RadiusPanel panel{};
     static StickRadii radii{};
     static RadiiFile radiiFile{};
-    static bool radiiLoaded=false;
-    static Press space{}, back{};
+    static bool radiiLoaded=false, placementPreviewVisible=true;
+    static Press space{}, back{}, placementBack{};
     static DWORD backSlot=XUSER_MAX_COUNT;
     static bool visible=true, active=false;
     static bool wasMultiplayer=false;
@@ -131,6 +138,8 @@ void frame(uintptr_t site){
         panelSite=0;
         space={};
         back={};
+        placementBack={};
+        resolveDeferredGridAction(0,false,false,false,0);
         backSlot=XUSER_MAX_COUNT;
         if(active) {
             next.site=0;
@@ -166,6 +175,8 @@ void frame(uintptr_t site){
     }
     ReleaseSRWLockShared(&guard);
     if(view.site!=site) {
+        placementBack={};
+        resolveDeferredGridAction(0,false,false,false,0);
         editingGroup=8;
         editingId=0;
         panel.close();
@@ -239,13 +250,17 @@ void frame(uintptr_t site){
         DWORD foreground=0;
         GetWindowThreadProcessId(GetForegroundWindow(),&foreground);
         unsigned group=0,id=0;
-        bool editing=visible && foreground==GetCurrentProcessId() && editor(site,group,id);
+        const bool gradeTool=visible && foreground==GetCurrentProcessId() &&
+            gradeStickToolActive(site);
+        bool editing=gradeTool && editor(site,group,id);
         if(editing){
             const auto& sticks=view.groups[group];
             editing=std::any_of(sticks.rows,sticks.rows+sticks.count,[&](const Row& row){
                 return row.id==id;
             });
         }
+        if(!editing) group=selectedStickGroup(site);
+        const bool placementMode=gradeTool && !editing && group<8 && !groupHidden(site,group);
         if(editing && (newSite || editingGroup!=group || editingId!=id)){
             placement[group].touch(id);
             changed=true;
@@ -263,6 +278,12 @@ void frame(uintptr_t site){
             changed=true;
         }
         const ULONGLONG now=GetTickCount64();
+        if(placementMode && !hadPanel && !ImGui::GetIO().WantCaptureKeyboard &&
+           ImGui::IsKeyPressed(ImGuiKey_CapsLock,false)){
+            placementPreviewVisible=!placementPreviewVisible;
+            api->Log(mod,"placement preview %s",placementPreviewVisible?"on":"off");
+            changed=true;
+        }
         const bool backDown=(pad.buttons&XINPUT_GAMEPAD_BACK)!=0;
         if(backDown && !hadPanel) backSlot=pad.slot;
         const auto key=space.update(ImGui::IsKeyDown(ImGuiKey_Space),
@@ -270,7 +291,17 @@ void frame(uintptr_t site){
         const bool disconnected=backSlot<XUSER_MAX_COUNT && pad.slot==XUSER_MAX_COUNT;
         const auto button=back.update(backDown,editing && !hadPanel && controllerReady &&
             !disconnected && !ImGui::GetIO().WantCaptureKeyboard,site,group,id,now);
+        const auto placementButton=placementBack.update(backDown,
+            placementMode && !hadPanel && controllerReady && !disconnected &&
+            !ImGui::GetIO().WantCaptureKeyboard,site,group,0,now);
+        resolveDeferredGridAction(site,placementMode && !disconnected && !hadPanel,backDown,
+                                  placementButton==Gesture::hold,now);
         if(!backDown) backSlot=XUSER_MAX_COUNT;
+        if(placementButton==Gesture::hold){
+            placementPreviewVisible=!placementPreviewVisible;
+            api->Log(mod,"placement preview %s",placementPreviewVisible?"on":"off");
+            changed=true;
+        }
         if(key==Gesture::hold || button==Gesture::hold){
             panel.begin(site,pad,group,id,radii.startingRadii(group,id),button==Gesture::hold);
             changed=true;
@@ -288,7 +319,8 @@ void frame(uintptr_t site){
         }
     }
     nextLabels.clear();
-    if(visible && selectedGroup<std::size(view.groups) && !groupHidden(site,selectedGroup) &&
+    if(visible && placementPreviewVisible && selectedGroup<std::size(view.groups) &&
+       !groupHidden(site,selectedGroup) &&
        placement[selectedGroup].current){
         double playerPosition[3]{};
         const auto& group=view.groups[selectedGroup];
@@ -314,7 +346,8 @@ void frame(uintptr_t site){
         addGroup(next.lines,group,[&](unsigned id){
             return displayedRadii(radii,panel,selectedGroup,id,radii.visible(selectedGroup,id));
         });
-        if(placement[selectedGroup].current && !groupHidden(site,selectedGroup)) {
+        if(placementPreviewVisible && placement[selectedGroup].current &&
+           !groupHidden(site,selectedGroup)) {
             int outerRadius=0;
             for(unsigned i=0;i<group.count;++i)
                 outerRadius=std::max(outerRadius,radii.get(selectedGroup,group.rows[i].id)[1]);

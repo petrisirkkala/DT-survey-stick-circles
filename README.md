@@ -8,9 +8,8 @@ The pause screen lets you show or hide stick groups in the world and preview
 their locations on the map.
 
 When placing or editing a stick, four cyan guide rays extend from the last
-placed or edited stick. They include approximate distance ticks every 25 cm;
-whole-metre ticks are longer. The rays extend to 1.5 times the largest active
-circle radius in the group.
+placed or edited stick. They have ticks every 25 cm and longer marks at each
+metre. The nearest ray extends as you walk away.
 
 ![Distance Guides panel and orange and yellow guide circles at Flower Hill](docs/distance-guides-flower-hill.png)
 
@@ -19,8 +18,7 @@ circle radius in the group.
 1. Equip Grade sticks in single player. Aim at an existing stick and tap
    **F** to edit its height.
 2. Tap **Space** or **Xbox Back** to toggle both guides for that stick.
-   The initial radii are 1.5 m in orange and 3 m in yellow. Back controls
-   the game's Grade grid outside stick editing. Newly placed sticks follow
+   The initial radii are 1.5 m in orange and 3 m in yellow. Newly placed sticks follow
    the last guide toggle, starting with guides off.
 3. Hold either button for half a second to preview and edit that stick's radii.
    Drag either slider, enter its radius in metres, or use left and right
@@ -35,8 +33,10 @@ circle radius in the group.
 4. Finish editing with the game's Done action. **Ctrl+Alt+C** temporarily
    hides or shows all guides for the current session.
 
-The expanded **F1** controls show the tap and hold shortcuts while a stick
-is being edited. The game selects the keyboard or controller labels.
+The expanded **F1** controls show shortcuts for your keyboard or controller.
+While placing sticks, press **Caps Lock** or hold **Xbox Back** for half a
+second to show or hide the placement preview. If Back is bound to Grade grid,
+a tap switches the grid on release. Holding Back leaves the grid unchanged.
 
 Road sticks have full circles. On a triangulated Pad, arcs follow the angles
 of the incident triangles. A Pad with only one or two sticks uses full circles.

@@ -220,18 +220,17 @@ int main(){
     for(bool road : {true,false}){
         Group guideGroup=g;
         guideGroup.road=road;
-        std::vector<Line> angleGuides;
-        addPlacementGuides(angleGuides,guideGroup,40,300,0);
-        addPlacementGuides(angleGuides,guideGroup,40,300,999);
-        addPlacementGuides(angleGuides,guideGroup,40,300,40);
-        assert(angleGuides.empty());
-        addPlacementGuides(angleGuides,guideGroup,40,300,guideGroup.rows[2].id);
-        assert(angleGuides.size()==4);
-        assert(std::abs(angleGuides[0].end.x-center.x)<1e-10);
-        assert(std::abs(angleGuides[0].end.z-center.z+4.5)<1e-10);
-        assert(std::abs(angleGuides[1].end.x-center.x-4.5)<1e-10);
-        assert(std::abs(angleGuides[2].end.z-center.z-4.5)<1e-10);
-        assert(std::abs(angleGuides[3].end.x-center.x+4.5)<1e-10);
+        constexpr size_t stride=1+18; // One 4.5 m ray and its quarter-metre ticks.
+        for(unsigned prior : {0u,999u,40u,guideGroup.rows[2].id}){
+            std::vector<Line> angleGuides;
+            addPlacementGuides(angleGuides,guideGroup,40,300,prior);
+            assert(angleGuides.size()==4*stride);
+            assert(std::abs(angleGuides[0].end.x-center.x)<1e-10);
+            assert(std::abs(angleGuides[0].end.z-center.z+4.5)<1e-10);
+            assert(std::abs(angleGuides[stride].end.x-center.x-4.5)<1e-10);
+            assert(std::abs(angleGuides[2*stride].end.z-center.z-4.5)<1e-10);
+            assert(std::abs(angleGuides[3*stride].end.x-center.x+4.5)<1e-10);
+        }
     }
     Group previous=g;
     previous.count=2;

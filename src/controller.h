@@ -10,31 +10,114 @@ constexpr std::array<uint32_t,dispatchCalls.size()> dispatchTargets{
     0x915f00,0x915f00,0x917ad0,0x917ad0,0x917ad0,0x917ad0,0x917ad0,0x917ad0
 };
 void* dispatchOriginals[dispatchCalls.size()]{};
+using DispatchAction=void (*)(uintptr_t,uint8_t,int);
+enum class GridActionCapture { pass, consume, defer };
+struct DeferredGridAction {
+    bool pending=false;
+    uintptr_t site=0, context=0;
+    uint8_t action=0;
+    int flags=0;
+    ULONGLONG since=0;
+    DispatchAction original=nullptr;
+};
+SRWLOCK deferredGridGuard=SRWLOCK_INIT;
+DeferredGridAction deferredGrid{};
+bool suppressPlacementGridUntilRelease=false;
 
 bool editingStick(uintptr_t site){
     unsigned group,id;
-    return site && field<int>(site,gradeToolOffset)==1 && editor(site,group,id);
+    return gradeStickToolActive(site) && editor(site,group,id);
 }
 
-bool captureGrid(uintptr_t context,uint8_t action){
-    if(!controllerReady || fault || !context) return false;
+GridActionCapture captureGrid(uintptr_t context,uint8_t action){
+    if(!controllerReady || fault || !context) return GridActionCapture::pass;
     __try {
         const auto site=field<uintptr_t>(context,0);
-        if(!site) return false;
-        if(panelSite==site) return true;
-        if(action!=gradeGridAction || !guidesEnabled || !editingStick(site)) return false;
+        if(!site) return GridActionCapture::pass;
+        if(panelSite==site) return GridActionCapture::consume;
+        if(action!=gradeGridAction || !guidesEnabled) return GridActionCapture::pass;
         int player=-1;
-        if(api->Session(&player)) return false;
-        return (readPad(XUSER_MAX_COUNT,XINPUT_GAMEPAD_BACK).buttons&XINPUT_GAMEPAD_BACK)!=0;
+        if(api->Session(&player)) return GridActionCapture::pass;
+        const bool backDown=(readPad(XUSER_MAX_COUNT,XINPUT_GAMEPAD_BACK).buttons&XINPUT_GAMEPAD_BACK)!=0;
+        AcquireSRWLockExclusive(&deferredGridGuard);
+        if(suppressPlacementGridUntilRelease){
+            if(!backDown) suppressPlacementGridUntilRelease=false;
+            ReleaseSRWLockExclusive(&deferredGridGuard);
+            return GridActionCapture::consume;
+        }
+        if(deferredGrid.pending && deferredGrid.site==site && !backDown){
+            // The input dispatcher may report button-up separately. The
+            // pending press is replayed by the frame callback after release.
+            ReleaseSRWLockExclusive(&deferredGridGuard);
+            return GridActionCapture::consume;
+        }
+        ReleaseSRWLockExclusive(&deferredGridGuard);
+        if(!backDown || !gradeStickToolActive(site)) return GridActionCapture::pass;
+        unsigned group,id;
+        if(editor(site,group,id)) return GridActionCapture::consume;
+        group=selectedStickGroup(site);
+        return group<8 && !groupHidden(site,group)
+            ? GridActionCapture::defer : GridActionCapture::pass;
     } __except(EXCEPTION_EXECUTE_HANDLER) {
-        return false;
+        return GridActionCapture::pass;
+    }
+}
+
+void deferGridAction(uintptr_t context,uint8_t action,int flags,DispatchAction original){
+    __try {
+        const auto site=field<uintptr_t>(context,0);
+        if(!site) return;
+        AcquireSRWLockExclusive(&deferredGridGuard);
+        if(!deferredGrid.pending)
+            deferredGrid={true,site,context,action,flags,GetTickCount64(),original};
+        ReleaseSRWLockExclusive(&deferredGridGuard);
+    } __except(EXCEPTION_EXECUTE_HANDLER) {
+        api->Log(mod,"Could not defer Grade grid action");
+    }
+}
+
+void resolveDeferredGridAction(uintptr_t site,bool placementMode,bool backDown,
+                               bool longHold,ULONGLONG now){
+    DeferredGridAction forward{};
+    bool shouldForward=false;
+    AcquireSRWLockExclusive(&deferredGridGuard);
+    if(!placementMode){
+        deferredGrid={};
+        suppressPlacementGridUntilRelease=false;
+    } else if(longHold){
+        if(deferredGrid.pending && deferredGrid.site==site) deferredGrid={};
+        suppressPlacementGridUntilRelease=backDown;
+    } else if(suppressPlacementGridUntilRelease && !backDown){
+        suppressPlacementGridUntilRelease=false;
+    } else if(deferredGrid.pending){
+        if(deferredGrid.site!=site){
+            deferredGrid={};
+        } else if(now>=deferredGrid.since && now-deferredGrid.since>=holdTime){
+            deferredGrid={};
+            suppressPlacementGridUntilRelease=backDown;
+        } else if(!backDown){
+            forward=deferredGrid;
+            deferredGrid={};
+            shouldForward=true;
+        }
+    }
+    ReleaseSRWLockExclusive(&deferredGridGuard);
+    if(!shouldForward || !forward.original) return;
+    __try {
+        if(field<uintptr_t>(forward.context,0)==forward.site)
+            forward.original(forward.context,forward.action,forward.flags);
+    } __except(EXCEPTION_EXECUTE_HANDLER) {
+        api->Log(mod,"Deferred Grade grid action could not be forwarded");
     }
 }
 
 template<size_t slot>
 void controllerAction(uintptr_t context,uint8_t action,int flags){
-    if(!captureGrid(context,action))
-        reinterpret_cast<void(*)(uintptr_t,uint8_t,int)>(dispatchOriginals[slot])(context,action,flags);
+    const auto original=reinterpret_cast<DispatchAction>(dispatchOriginals[slot]);
+    const auto capture=captureGrid(context,action);
+    if(capture==GridActionCapture::pass) original(context,action,flags);
+    else if(capture==GridActionCapture::defer)
+        deferGridAction(context,action,flags,original);
 }
 
 // The game can also apply grade edits directly from the input loop. Keep
