@@ -336,6 +336,7 @@ struct RadiusPanel {
                 auto updated=radii;
                 if(applyToGroup) updated.setGroup(group,view.groups[group],values);
                 else updated.set(group,id,values);
+                updated.lastApplied=values;
                 if(file.save(updated,view)){
                     radii=std::move(updated);
                     api->Log(mod,"Guide radii %s: group=%u id=%u scope=%s %d / %d cm",

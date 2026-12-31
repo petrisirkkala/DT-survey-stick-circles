@@ -36,8 +36,9 @@ void appendGuides(uintptr_t site){
            !api->Session(&player)) {
             auto& target=*reinterpret_cast<LineBuffer*>(grade+bufferOffset);
             base=target.size;
-            if(append(target,ready.lines,engineStorage)){
-                added=ready.lines.size();
+            if(append(target,ready.lines,engineStorage) &&
+               append(target,readyLabels,engineStorage)){
+                added=ready.lines.size()+readyLabels.size();
                 capacity=target.capacity;
             } else fault=true;
         }

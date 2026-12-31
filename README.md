@@ -7,6 +7,11 @@ and visibility rules. Each guide stays level at the stick's grade mark.
 The pause screen lets you show or hide stick groups in the world and preview
 their locations on the map.
 
+When placing or editing a stick, four cyan guide rays extend from the last
+placed or edited stick. They include approximate distance ticks every 25 cm;
+whole-metre ticks are longer. The rays extend to 1.5 times the largest active
+circle radius in the group.
+
 ![Distance Guides panel and orange and yellow guide circles at Flower Hill](docs/distance-guides-flower-hill.png)
 
 ## Set distance guides
@@ -15,7 +20,8 @@ their locations on the map.
    **F** to edit its height.
 2. Tap **Space** or **Xbox Back** to toggle both guides for that stick.
    The initial radii are 1.5 m in orange and 3 m in yellow. Back controls
-   the game's Grade grid outside stick editing.
+   the game's Grade grid outside stick editing. Newly placed sticks follow
+   the last guide toggle, starting with guides off.
 3. Hold either button for half a second to preview and edit that stick's radii.
    Drag either slider, enter its radius in metres, or use left and right
    to adjust the focused slider by 0.10 m. Enable **Apply to group** to set
@@ -23,8 +29,9 @@ their locations on the map.
    sticks with hidden guides.
    Use the D-pad, arrow keys or **Tab** to move focus. **A**, **Enter** or
    **Space** activates the focused checkbox or button. **Esc** or **B**
-   cancels from anywhere in the panel. New or unchanged sticks use the
-   default radii in the mod configuration.
+   cancels from anywhere in the panel. Applied radii become the defaults for
+   new sticks and first-time toggles. Existing stick radii are remembered.
+   The toggle and radius defaults carry across sites for the current game session.
 4. Finish editing with the game's Done action. **Ctrl+Alt+C** temporarily
    hides or shows all guides for the current session.
 
@@ -35,6 +42,23 @@ Road sticks have full circles. On a triangulated Pad, arcs follow the angles
 of the incident triangles. A Pad with only one or two sticks uses full circles.
 Guides are drawn for the selected grade-stick group. Switching groups keeps
 each stick's guide visibility and radii for when you switch back.
+
+Adding a stick or opening an existing stick for editing with **F** draws four
+placement guides from that stick at 90° intervals, with a starting length of
+2.27 m. The guide axis nearest the player extends past the player's position as
+they move away from the stick. The nearest forward guide axis is selected even
+when the player is offset from it, and extends to the player's distance plus
+4 m. Short ticks mark 25 cm steps; nearby metre marks
+are labelled 1 m, 2 m, 3 m and so on. Labels lie flat beside the guide, on the
+side away from the player, with their lower edge facing the measurement origin.
+Concentric orange and yellow preview rings around the focused stick extend out
+to the visible axis length. Their radii follow a round-robin growth pattern;
+after the starting radii, the increments alternate between the first radius
+and the difference between the two radii. For starting radii of 1 m and 2.5 m,
+the rings are 1, 2.5, 3.5, 5, 6, 7.5 m, and onward.
+In Road and Pad modes, 0° points from the
+previous stick you placed or opened for editing to the current stick in the same
+group. For the first stick, 0° points north along the world's negative Z axis.
 
 ## Hide stick groups and preview them on the map
 

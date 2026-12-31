@@ -51,6 +51,19 @@ void checkRadiiPersistence(const Group& sticks){
     view.groups[0]=sticks;
     view.groups[1]=sticks;  // IDs collide across groups.
     StickRadii source;
+    StickRadii modal;
+    modal.lastApplied=Radii{170,340};
+    modal.initializePlacement(0,40);
+    assert(!modal.visible(0,40) && modal.get(0,40)==Radii({170,340}));
+    assert(modal.toggle(0,20));
+    modal.lastApplied=Radii{200,400};
+    modal.initializePlacement(1,33);
+    assert(modal.visible(1,33) && modal.get(1,33)==Radii({200,400}));
+    assert(!modal.toggle(0,20));
+    modal.initializePlacement(1,40);
+    assert(!modal.visible(1,40));
+    assert(modal.toggle(0,20) && modal.get(0,20)==Radii({170,340}));
+    assert(modal.toggle(0,33) && modal.get(0,33)==Radii({200,400}));
     source.hiddenGroups=0b101;
     source.set(0,40,{125,250});
     source.set(1,40,{175,275});
@@ -200,6 +213,39 @@ int main(){
             assert(!std::memcmp(&l[i].end,&l[(i+1)%circleSteps].start,sizeof(Point)));
         }
     }
+    g.length=2;
+    g.edges[0]={2,0};
+    g.edges[1]={0,1};
+    const auto& center=g.rows[0];
+    for(bool road : {true,false}){
+        Group guideGroup=g;
+        guideGroup.road=road;
+        std::vector<Line> angleGuides;
+        addPlacementGuides(angleGuides,guideGroup,40,300,0);
+        addPlacementGuides(angleGuides,guideGroup,40,300,999);
+        addPlacementGuides(angleGuides,guideGroup,40,300,40);
+        assert(angleGuides.empty());
+        addPlacementGuides(angleGuides,guideGroup,40,300,guideGroup.rows[2].id);
+        assert(angleGuides.size()==4);
+        assert(std::abs(angleGuides[0].end.x-center.x)<1e-10);
+        assert(std::abs(angleGuides[0].end.z-center.z+4.5)<1e-10);
+        assert(std::abs(angleGuides[1].end.x-center.x-4.5)<1e-10);
+        assert(std::abs(angleGuides[2].end.z-center.z-4.5)<1e-10);
+        assert(std::abs(angleGuides[3].end.x-center.x+4.5)<1e-10);
+    }
+    Group previous=g;
+    previous.count=2;
+    previous.next=41;
+    g.rows[2].id=41;
+    assert(changedStick(previous,g)==41);
+    g.rows[2].id=33;
+    previous=g;
+    previous.next=g.next=41;
+    g.rows[1].mark+=.02f;
+    assert(changedStick(previous,g)==20);
+    g=previous;
+    assert(changedStick(previous,g)==0);
+    g.length=0;
     std::vector<Line> adjusted;
     StickRadii radii;
     RadiusPanel panel;

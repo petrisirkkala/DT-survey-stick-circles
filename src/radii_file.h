@@ -46,6 +46,8 @@ bool decodeRadii(std::istream& stream,StickRadii& radii,const Survey& view){
     if(!legacy && !version2 && line!=radiiHeader) return false;
     StickRadii loaded;
     loaded.defaults=radii.defaults;
+    loaded.lastApplied=radii.lastApplied;
+    loaded.showOnPlacement=radii.showOnPlacement;
     if(!legacy && !version2){
         if(!std::getline(stream,line)) return false;
         std::istringstream groups(line);
