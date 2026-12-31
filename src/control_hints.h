@@ -33,13 +33,25 @@ ControlRows* gradeControlsWithHints(ControlRows* rows,uintptr_t site,uint8_t inp
     __try {
         int player=-1;
         if(!rows->data || !rows->count || rows->count>rows->capacity || rows->capacity>64 ||
-           !editingStick(site) || api->Session(&player)) return result;
+           api->Session(&player)) return result;
+        const bool editing=editingStick(site);
+        const auto group=selectedStickGroup(site);
+        const bool placement=gradeStickToolActive(site) && !editing &&
+                             group<8 && !groupHidden(site,group);
         if(input==0){
-            addControlHint(rows,"Toggle circles","Space (tap)");
-            addControlHint(rows,"Adjust radii","Space (hold)");
+            if(editing){
+                addControlHint(rows,"Toggle circles","Space (tap)");
+                addControlHint(rows,"Adjust radii","Space (hold)");
+            } else if(placement){
+                addControlHint(rows,"Toggle stick preview","Caps Lock");
+            }
         } else if(controllerReady){
-            addControlHint(rows,"Toggle circles","Back (tap)");
-            addControlHint(rows,"Adjust radii","Back (hold)");
+            if(editing){
+                addControlHint(rows,"Toggle circles","Back (tap)");
+                addControlHint(rows,"Adjust radii","Back (hold)");
+            } else if(placement){
+                addControlHint(rows,"Toggle stick preview","Back (hold)");
+            }
         }
     } __except(EXCEPTION_EXECUTE_HANDLER) {
         controlHintsFault=true;

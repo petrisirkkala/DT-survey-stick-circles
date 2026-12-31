@@ -6,6 +6,8 @@ bool validRadius(int value){return value>=minRadius && value<=maxRadius;}
 // Stick IDs are only unique within a group on the current site.
 struct StickRadii {
     Radii defaults=defaultRadii;
+    std::optional<Radii> lastApplied;
+    bool showOnPlacement=false;
     unsigned hiddenGroups=0;
     std::array<std::unordered_map<unsigned,Radii>,8> overrides;
     std::array<std::unordered_set<unsigned>,8> visibleSticks;
@@ -17,8 +19,25 @@ struct StickRadii {
     }
 
     void set(unsigned group,unsigned id,Radii radii){
-        if(radii==defaults) overrides[group].erase(id);
-        else overrides[group].insert_or_assign(id,radii);
+        overrides[group].insert_or_assign(id,radii);
+    }
+
+    Radii startingRadii(unsigned group,unsigned id) const {
+        const auto& entries=overrides[group];
+        const auto entry=entries.find(id);
+        return entry==entries.end() ? lastApplied.value_or(defaults) : entry->second;
+    }
+
+    void initializePlacement(unsigned group,unsigned id){
+        overrides[group].try_emplace(id,lastApplied.value_or(defaults));
+        setVisible(group,id,showOnPlacement);
+    }
+
+    bool toggle(unsigned group,unsigned id){
+        showOnPlacement=!visible(group,id);
+        overrides[group].try_emplace(id,showOnPlacement ? lastApplied.value_or(defaults) : defaults);
+        setVisible(group,id,showOnPlacement);
+        return showOnPlacement;
     }
 
     void setGroup(unsigned group,const Group& sticks,Radii radii){
