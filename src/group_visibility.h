@@ -20,6 +20,21 @@ bool groupHidden(uintptr_t site,unsigned group){
            group<8 && (hiddenGroupMask.load()&(1u<<group));
 }
 
+// Removing the last stick must release the group's local hide state.
+bool clearGroupHidden(uintptr_t site,unsigned group){
+    if(!site || visibilitySite!=site || group>=8) return false;
+    const unsigned bit=1u<<group;
+    if(!(hiddenGroupMask.fetch_and(~bit)&bit)) return false;
+    visibilityDirty=true;
+    return true;
+}
+
+void clearEmptyHiddenGroups(uintptr_t site,const Survey& view){
+    if(view.site!=site || !site || visibilitySite!=site || !hiddenGroupMask) return;
+    for(unsigned group=0;group<8;++group)
+        if(!view.groups[group].count) clearGroupHidden(site,group);
+}
+
 bool editedGroupHidden(uintptr_t site){
     return site && visibilityReady && hiddenGroupMask &&
            groupHidden(site,field<unsigned>(site,0x1b24));
@@ -148,6 +163,8 @@ int groupVisibilityButton(const char* label,int style,uint8_t flags,float pad,
         }
     }
     const auto result=button(label,style,flags,pad,key,extra);
+    if(result && visibilityHooks && visibilityReady && clearGroupHidden(pauseSite,pauseGroup))
+        api->Log(mod,"Stick group %u visibility reset on Remove",pauseGroup);
     captureMapGroup(pauseGroup);
     return result;
 }
