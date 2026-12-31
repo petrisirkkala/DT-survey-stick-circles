@@ -1,6 +1,6 @@
 name = "Survey Stick Circles"
-version = "0.7.3"
-description = "Tap Space or Xbox Back to toggle circles. Hold to adjust radii for the edited stick or its group."
+version = "0.8.0"
+description = "Place sticks using a ruler and rings. Press Caps Lock or hold Xbox Back to toggle the preview. Edit a stick to adjust its circles."
 loader = "4.0"
 enabled = true
 needs = ["stick_circles.dll"]

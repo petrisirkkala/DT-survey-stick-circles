@@ -161,7 +161,7 @@ BOOL WINAPI DllMain(HINSTANCE,DWORD reason,LPVOID) {
                 const bool saveCleanup=installSaveCleanup();
                 visibilityHooks=installGroupVisibility();
                 mapPreviewReady=visibilityHooks && installMapPreview();
-                api->Log(mod,"0.7.3 ready. Back %s. F1 hints %s. Save cleanup %s. Group visibility %s. Map preview %s",
+                api->Log(mod,"0.8.0 ready. Back %s. F1 hints %s. Save cleanup %s. Group visibility %s. Map preview %s",
                          controllerReady?"enabled":"unavailable",controlHints?"enabled":"unavailable",
                          saveCleanup?"enabled":"unavailable",visibilityHooks?"enabled":"unavailable",
                          mapPreviewReady?"enabled":"unavailable");
