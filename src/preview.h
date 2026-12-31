@@ -199,6 +199,9 @@ void frame(uintptr_t site){
         radiiFile.sync(view.savePath.data(),view,radii,newSite);
         hiddenGroupMask=radii.hiddenGroups;
     } else if(lastRevision!=view.revision) radii.prune(view);
+    // A validated snapshot also repairs masks saved by older versions when the
+    // hidden group no longer contains any sticks.
+    if(visibilityHooks) clearEmptyHiddenGroups(site,view);
     for(unsigned group=0;group<newIdsFrom.size();++group){
         if(!newIdsFrom[group]) continue;
         const auto& sticks=view.groups[group];

@@ -86,6 +86,18 @@ void checkRadiiPersistence(const Group& sticks){
     assert(loaded.get(1,40)==Radii({175,275}) && loaded.get(1,20)==defaultRadii);
     assert(loaded.visible(0,40) && loaded.visible(1,20));
     assert(!loaded.visible(0,20) && !loaded.visible(1,40));
+    // Existing saves can contain a hidden bit for a group with no sticks.
+    view.site=testSite;
+    selectVisibilitySite(testSite);
+    hiddenGroupMask=loaded.hiddenGroups;
+    clearEmptyHiddenGroups(testSite,view);
+    assert(visibilityDirty && hiddenGroupMask==0b001);
+    loaded.hiddenGroups=hiddenGroupMask;
+    assert(writeRadiiFile(path,loaded,view));
+    StickRadii repaired;
+    assert(readRadiiFile(path,repaired,view) && repaired.hiddenGroups==0b001);
+    assert(repaired.visible(0,40) && repaired.visible(1,20));
+    selectVisibilitySite(0);
     view.groups[0].rows[0].mark+=1.f;
     assert(readRadiiFile(path,loaded,view) && loaded.get(0,40)==Radii({125,250}));
     view.groups[0].rows[0].x+=1.f;
@@ -184,6 +196,28 @@ int main(){
     assert(!omitShaft(testSite,queued,testSite+groupColourOffset) && queued->count==2);
     assert(omitShaft(testSite,queued,testSite+groupColourOffset+2*12) && queued->count==1);
     assert(!omitShaft(testSite,queued,testSite+groupColourOffset+2*12) && queued->count==1);
+    // Removing a hidden group releases its placement lock and schedules a save.
+    hiddenGroupMask=0b110;
+    visibilityDirty=false;
+    assert(!clearGroupHidden(testSite+1,2) && !visibilityDirty);
+    assert(clearGroupHidden(testSite,2) && visibilityDirty);
+    assert(!groupHidden(testSite,2) && groupHidden(testSite,1));
+    placementOriginals[0]=reinterpret_cast<void*>(+[](uintptr_t,void*){return true;});
+    setGradeField(selectedGroupOffset,2u);
+    assert(canPlaceVisibleStick<0>(testSite,nullptr));
+    visibilityDirty=false;
+    assert(!clearGroupHidden(testSite,2) && !visibilityDirty);
+    // A loaded orphan bit for an empty group must self-heal without unhiding
+    // another nonempty group, and an unrelated site's snapshot is ignored.
+    Survey visibilityView{};
+    visibilityView.site=testSite+1;
+    visibilityView.groups[1].count=1;
+    hiddenGroupMask=0b110;
+    clearEmptyHiddenGroups(testSite,visibilityView);
+    assert(hiddenGroupMask==0b110 && !visibilityDirty);
+    visibilityView.site=testSite;
+    clearEmptyHiddenGroups(testSite,visibilityView);
+    assert(hiddenGroupMask==0b010 && visibilityDirty);
     selectVisibilitySite(0);
     engineStorage={reserveLines,freeLines};
     originalBuild=reinterpret_cast<void*>(&original);
