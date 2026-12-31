@@ -1,4 +1,4 @@
-# Survey Stick Circles 0.7.4-staging5
+# Survey Stick Circles 0.8.0-staging5
 
 Adds two adjustable horizontal distance guides to grade sticks in Dirt Town.
 The game renders them alongside its green grade lines, using the same camera
@@ -105,9 +105,9 @@ the [stable release](https://github.com/petrisirkkala/DT-survey-stick-circles/re
 3. Extract the mod ZIP into the game's `mods` folder. If upgrading, replace
    the files in the existing `mods/stick_circles/` folder. Check that this
    folder contains `mod.toml` and `stick_circles.dll`.
-   [Survey-Stick-Circles-0.7.4-staging5.zip](https://github.com/petrisirkkala/DT-survey-stick-circles/releases/download/v0.7.4-staging5/Survey-Stick-Circles-0.7.4-staging5.zip)
+   [Survey-Stick-Circles-0.8.0-staging5.zip](https://github.com/petrisirkkala/DT-survey-stick-circles/releases/download/v0.8.0-staging5/Survey-Stick-Circles-0.8.0-staging5.zip)
 4. Start the game. In `mods/modloader.log`, check for game ID
-   `d92831bb5c11` and the line `0.7.4-staging5 ready`.
+   `d92831bb5c11` and the line `0.8.0-staging5 ready`.
 
 If Steam updates staging5 to another game build, the loader skips this
 release until a compatible mod build is available.
@@ -133,7 +133,7 @@ manually from **Actions**. Download the `survey-stick-circles-windows-x64`
 artifact and extract it to get the installable ZIP.
 
 Push a tag that matches the version in `stick_circles/mod.toml`, such as
-`v0.7.4-staging5`, to attach that build's ZIP to a draft GitHub prerelease.
+`v0.8.0-staging5`, to attach that build's ZIP to a draft GitHub prerelease.
 Review the draft in **Releases** and publish it when ready.
 
 `ML_TICK` copies the validated survey. `ML_FRAME` reads the editor selection
