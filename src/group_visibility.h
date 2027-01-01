@@ -16,7 +16,7 @@ void selectVisibilitySite(uintptr_t site){
 }
 
 bool groupHidden(uintptr_t site,unsigned group){
-    return visibilityHooks && visibilityReady && site && site==visibilitySite &&
+    return hideFeatureEnabled && visibilityHooks && visibilityReady && site && site==visibilitySite &&
            group<8 && (hiddenGroupMask.load()&(1u<<group));
 }
 
@@ -143,7 +143,7 @@ using NativeButton=int (*)(const char*,int,uint8_t,float,const char*,float);
 int groupVisibilityButton(const char* label,int style,uint8_t flags,float pad,
                           const char* key,float extra){
     const auto button=reinterpret_cast<NativeButton>(removeButtonOriginal);
-    if(visibilityHooks && visibilityReady && pauseSite && pauseSite==visibilitySite && pauseGroup<8){
+    if(hideFeatureEnabled && visibilityHooks && visibilityReady && pauseSite && pauseSite==visibilitySite && pauseGroup<8){
         const auto* game=api->game;
         const auto raw=reinterpret_cast<uint64_t(*)()>(game+0x171e090)();
         const auto cursor=std::bit_cast<NativePoint>(raw);

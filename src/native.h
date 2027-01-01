@@ -29,7 +29,7 @@ void appendGuides(uintptr_t site){
     __try {
         int player=-1;
         const auto grade=gradeState(site);
-        if(grade && ready.site==site && !ready.lines.empty() &&
+        if(grade && ready.site==site && (!ready.lines.empty() || !readyLabels.empty()) &&
            field<int>(grade,revisionOffset)==ready.revision &&
            field<unsigned>(grade,selectedGroupOffset)==ready.group &&
            field<int>(site,gradeToolOffset)==1 && !field<unsigned char>(grade,otherGradeModeOffset) &&

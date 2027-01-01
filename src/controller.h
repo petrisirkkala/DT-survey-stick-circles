@@ -54,7 +54,8 @@ GridActionCapture captureGrid(uintptr_t context,uint8_t action){
         ReleaseSRWLockExclusive(&deferredGridGuard);
         if(!backDown || !gradeStickToolActive(site)) return GridActionCapture::pass;
         unsigned group,id;
-        if(editor(site,group,id)) return GridActionCapture::consume;
+        if(editor(site,group,id))
+            return editPadBinding==XINPUT_GAMEPAD_BACK?GridActionCapture::consume:GridActionCapture::pass;
         group=selectedStickGroup(site);
         return group<8 && !groupHidden(site,group)
             ? GridActionCapture::defer : GridActionCapture::pass;
@@ -137,6 +138,47 @@ template<size_t slot>
 void controllerEdit(uintptr_t site){
     if((!controllerReady || panelSite!=site) && !editedGroupHidden(site))
         reinterpret_cast<void(*)(uintptr_t)>(editOriginals[slot])(site);
+}
+
+// This native interaction block tests the target, then checks the same
+// bound Interact action (2) for a held press. The short-release path opens
+// an editor only if it was previously inactive. Reuse the game's own Done
+// routine when the user explicitly enables the toggle.
+void* interactSiteOriginal=nullptr;
+void* interactHeldOriginal=nullptr;
+thread_local uintptr_t interactionSite=0;
+uint8_t rememberInteractSite(uintptr_t site){
+    const auto ok=reinterpret_cast<uint8_t(*)(uintptr_t)>(interactSiteOriginal)(site);
+    interactionSite=ok?site:0;
+    return ok;
+}
+bool finishShortInteract(uintptr_t site,bool held){
+    if(held || !site || !editToggleReady || !editToggleEnabled ||
+       !controllerReady || panelSite==site || fault || !editOriginals[1]) return false;
+    __try {
+        unsigned group=0,id=0;
+        int player=-1;
+        if(api->Session(&player) || !gradeStickToolActive(site) || !editor(site,group,id)) return false;
+        reinterpret_cast<void(*)(uintptr_t)>(editOriginals[1])(site);
+        api->Log(mod,"Interact finished stick editing group=%u id=%u",group,id);
+        return true;
+    } __except(EXCEPTION_EXECUTE_HANDLER){
+        editToggleReady=false;
+        api->Log(mod,"Interact toggle disabled after a native exception");
+        return false;
+    }
+}
+uint8_t interactHeld(uintptr_t bindings,uint8_t action,uint8_t device,uintptr_t input){
+    const auto held=reinterpret_cast<uint8_t(*)(uintptr_t,uint8_t,uint8_t,uintptr_t)>(interactHeldOriginal)(
+        bindings,action,device,input);
+    const auto site=interactionSite;
+    interactionSite=0;
+    if(action==2) finishShortInteract(site,held!=0);
+    return held;
+}
+bool installEditToggle(){
+    return api->HookCall(mod,0x9236fa,0xc33d50,reinterpret_cast<void*>(&rememberInteractSite),&interactSiteOriginal) &&
+           api->HookCall(mod,0x923756,0x10210,reinterpret_cast<void*>(&interactHeld),&interactHeldOriginal);
 }
 
 bool installController(){

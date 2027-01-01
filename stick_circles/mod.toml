@@ -13,9 +13,29 @@ default = "Ctrl+Alt+C"
 help = "Show or hide distance guides"
 
 [[setting]]
+name = "preview key"
+default = "CapsLock"
+help = "Toggle placement preview guides"
+
+[[setting]]
+name = "edit key"
+default = "R"
+help = "Tap to toggle circles, hold to adjust radii"
+
+[[setting]]
+name = "edit controller button"
+default = "A"
+help = "Edit stick circles: A or Back (tap / hold)"
+
+[[setting]]
 name = "radii cm"
 default = "150 300"
 help = "Default orange and yellow radii in centimetres"
+
+[[setting]]
+name = "guide preferences"
+default = "legacy"
+help = "Local display settings set in Distance Guides"
 
 [[setting]]
 name = "multiplayer hidden groups"

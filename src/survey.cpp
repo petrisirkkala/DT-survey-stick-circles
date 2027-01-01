@@ -154,6 +154,8 @@ void survey(uintptr_t site) {
         api->Log(mod,"survey stopped: incompatible layout");
     }
 }
+#include "stick_radii.h"
+#include "guide_settings.h"
 #include "map_preview.h"
 #include "group_visibility.h"
 #include "preview.h"
@@ -171,6 +173,7 @@ BOOL WINAPI DllMain(HINSTANCE,DWORD reason,LPVOID) {
            api->Subscribe(mod,ML_FRAME,reinterpret_cast<void*>(&frame))) {
             if(installNative()){
                 controllerReady=installController();
+                editToggleReady=controllerReady && installEditToggle();
                 const bool controlHints=installControlHints();
                 const bool saveCleanup=installSaveCleanup();
                 visibilityHooks=installGroupVisibility();

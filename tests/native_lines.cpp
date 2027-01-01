@@ -153,10 +153,20 @@ int main(){
     assert(focus==PanelItem::group);
     assert(movePanelFocus(focus,0,1,false)==PanelItem::group);
     focus=movePanelFocus(focus,1,0,false);
-    assert(focus==PanelItem::cancel);
-    assert(movePanelFocus(focus,0,1,false)==PanelItem::apply);
-    assert(movePanelFocus(PanelItem::apply,1,0,true)==PanelItem::orange);
-    assert(movePanelFocus(PanelItem::orange,-1,0,true)==PanelItem::apply);
+    assert(focus==PanelItem::group);
+    assert(movePanelFocus(focus,0,1,false)==PanelItem::group);
+    assert(movePanelFocus(PanelItem::group,1,0,true)==PanelItem::tabs);
+    assert(movePanelFocus(PanelItem::tabs,1,0,false)==PanelItem::orange);
+    assert(movePanelFocus(PanelItem::orange,-1,0,false)==PanelItem::tabs);
+    WORD previousDirection=0;
+    ULONGLONG repeatAt=0;
+    assert(padHorizontalStep(XINPUT_GAMEPAD_DPAD_RIGHT,1,100,previousDirection,repeatAt,true)==1);
+    assert(padHorizontalStep(XINPUT_GAMEPAD_DPAD_RIGHT,1,499,previousDirection,repeatAt,true)==0);
+    assert(padHorizontalStep(XINPUT_GAMEPAD_DPAD_RIGHT,1,500,previousDirection,repeatAt,true)==1);
+    assert(padHorizontalStep(XINPUT_GAMEPAD_DPAD_RIGHT,1,550,previousDirection,repeatAt,true)==0);
+    assert(padHorizontalStep(0,0,560,previousDirection,repeatAt,true)==0);
+    assert(padHorizontalStep(XINPUT_GAMEPAD_DPAD_LEFT,-1,561,previousDirection,repeatAt,true)==-1);
+    assert(stepOpacity(100,-1)==90 && stepOpacity(90,1)==100 && stepOpacity(10,-1)==10);
     Press press;
     assert(press.update(true,true,testSite,0,40,100)==Gesture::none);
     assert(press.update(false,true,testSite,0,40,249)==Gesture::tap);
@@ -167,11 +177,35 @@ int main(){
     assert(press.update(false,true,testSite,0,41,990)==Gesture::none);
     assert(press.update(true,false,testSite,0,40,1000)==Gesture::none);
     assert(press.update(false,true,testSite,0,40,1100)==Gesture::none);
+    assert(std::string(stickColourName(1.f,.1f,.1f))=="red");
+    assert(std::string(stickColourName(.1f,1.f,.1f))=="green");
+    assert(std::string(stickColourName(.1f,.1f,1.f))=="blue");
+    assert(std::string(stickColourName(1.f,1.f,.1f))=="yellow");
+    assert(std::string(stickColourName(1.f,.45f,.1f))=="orange");
+    assert(std::string(stickColourName(.5f,.5f,.5f))=="grey");
+    assert(!stickColourName(2.f,.1f,.1f));
     int cm=0;
     assert(parseRadius("1,25",cm) && cm==125);
     assert(parseRadius("2.50",cm) && cm==250);
     assert(!parseRadius("nan",cm) && !parseRadius("51",cm));
-    assert(!parseRadius("0",cm) && !parseRadius("1,2.3",cm));
+    assert(parseRadius("0",cm) && cm==0);
+    assert(std::string(guideBindings[2].initial)=="R");
+    assert(parseEditPad("A")==XINPUT_GAMEPAD_A && parseEditPad("Back")==XINPUT_GAMEPAD_BACK);
+    assert(parseEditPad("unknown")==XINPUT_GAMEPAD_A);
+    assert(configuredEditPadDown(XINPUT_GAMEPAD_A,XINPUT_GAMEPAD_A));
+    assert(!configuredEditPadDown(XINPUT_GAMEPAD_BACK,XINPUT_GAMEPAD_A));
+    assert(configuredEditPadDown(XINPUT_GAMEPAD_BACK,XINPUT_GAMEPAD_BACK));
+    assert(keyBindingFor(ImGuiKey_R,false,false,false).value=="R");
+    assert(keyBindingFor(ImGuiKey_CapsLock,false,false,false).value=="CapsLock");
+    assert(keyBindingFor(ImGuiKey_C,true,true,false).value=="Ctrl+Alt+C");
+    assert(keyBindingFor(ImGuiKey_F12,false,false,true).chip=="Shift+F12");
+    assert(keyBindingFor(ImGuiKey_Escape,false,false,false).value.empty());
+    assert(adjustment==5 && stepRadius(15,-1)==10 && stepRadius(0,1)==5);
+    assert(stepRadius(5,-1)==0 && stepRadius(20,1)==25 && stepRadius(25,-1)==20);
+    assert(stepRadius(23,1)==25 && stepRadius(23,-1)==20 && stepRadius(5000,1)==5000);
+    assert(stepRadius(0,-1)==0 && stepRadius(23,0)==23);
+    assert(parseRadius("0.05",cm) && cm==5);
+    assert(!parseRadius("0.04",cm) && !parseRadius("1,2.3",cm));
     MLApi fake{};
     fake.Session=[](int*){return multiplayer;};
     fake.Log=[](const char*,const char*,...){};
@@ -181,6 +215,10 @@ int main(){
     visibilityReady=true;
     hiddenGroupMask=0b100;
     assert(!groupHidden(testSite,0) && groupHidden(testSite,2) && !groupHidden(testSite+1,2));
+    hideFeatureEnabled=false;
+    assert(!groupHidden(testSite,2) && hiddenGroupMask==0b100);
+    hideFeatureEnabled=true;
+    assert(groupHidden(testSite,2));
     setField(gradeStateOffset,testGrade);
     setGradeField(0x460,2);
     setGradeField(0x464,20);
@@ -218,7 +256,33 @@ int main(){
     visibilityView.site=testSite;
     clearEmptyHiddenGroups(testSite,visibilityView);
     assert(hiddenGroupMask==0b010 && visibilityDirty);
+    // Optional short Interact uses the native Done callback, not a direct state write.
     selectVisibilitySite(0);
+    setField(gradeToolOffset,1);
+    setGradeField(selectedGroupOffset,1u);
+    setGradeField(editedGroupOffset,1u);
+    setGradeField(editedIdOffset,40u);
+    controllerReady=true;
+    editToggleReady=true;
+    editOriginals[1]=reinterpret_cast<void*>(+[](uintptr_t site){
+        assert(site==testSite);
+        setGradeField(editedGroupOffset,0xffffffffu);
+        setGradeField(editedIdOffset,0u);
+    });
+    assert(!finishShortInteract(testSite,false));
+    editToggleEnabled=true;
+    assert(!finishShortInteract(testSite,true));
+    panelSite=testSite;
+    assert(!finishShortInteract(testSite,false));
+    panelSite=0;
+    multiplayer=1;
+    assert(!finishShortInteract(testSite,false));
+    multiplayer=0;
+    assert(finishShortInteract(testSite,false));
+    assert(!finishShortInteract(testSite,false));
+    editToggleEnabled=false;
+    editToggleReady=false;
+    controllerReady=false;
     engineStorage={reserveLines,freeLines};
     originalBuild=reinterpret_cast<void*>(&original);
     setField(gradeToolOffset,1);
@@ -250,6 +314,205 @@ int main(){
     g.length=2;
     g.edges[0]={2,0};
     g.edges[1]={0,1};
+    GuideSettings defaults, customSettings;
+    assert(decodeGuideSettings(encodeGuideSettings(defaults),customSettings) && customSettings==defaults);
+    assert(!decodeGuideSettings("1 2 0 0 150 300 0 1 2 100",customSettings));
+    GuideSettings legacySettings;
+    assert(decodeGuideSettings("1 1 1 1 150 300 0 1 2 100",legacySettings) && legacySettings==defaults);
+    customSettings.outline=false;
+    customSettings.editToggle=true;
+    customSettings.ruler=false;
+    customSettings.previewRings=false;
+    customSettings.hiding=false;
+    customSettings.defaults={120,400};
+    customSettings.colours={3,4,5};
+    customSettings.opacity=50;
+    GuideSettings decoded;
+    assert(decodeGuideSettings(encodeGuideSettings(customSettings),decoded) && decoded==customSettings);
+    std::vector<Line> previewLines;
+    addDynamicPlacementGuides(previewLines,g,40,300,defaultRadii,0,99.453,150.0,2.27);
+    assert(!previewLines.empty());
+    assert(nextPreviewMode(PlacementPreviewMode::off)==PlacementPreviewMode::crosshair);
+    assert(nextPreviewMode(PlacementPreviewMode::crosshair)==PlacementPreviewMode::segment);
+    assert(nextPreviewMode(PlacementPreviewMode::segment)==PlacementPreviewMode::reverse);
+    assert(nextPreviewMode(PlacementPreviewMode::reverse)==PlacementPreviewMode::off);
+    Group segmentGroup{};
+    segmentGroup.count=2;
+    segmentGroup.rows[0]=Row{0,0,0,0,0,1};
+    segmentGroup.rows[1]=Row{3,0,4,4,0,2};
+    std::vector<Line> segmentLines;
+    addSegmentGuide(segmentLines,segmentGroup,1,2,100,100);
+    assert(segmentLines.size()==21);
+    assert(std::abs(segmentLines[0].end.x-3)<1e-10 && std::abs(segmentLines[0].end.y-4.02)<1e-10);
+    for(size_t i=1;i<segmentLines.size();++i){
+        const auto& tick=segmentLines[i];
+        assert(std::abs(std::hypot(tick.start.x,tick.start.y-.02)-i*.25)<1e-10);
+        assert(std::abs(tick.start.x-tick.end.x)<1e-10);
+    }
+    segmentLines.clear();
+    addSegmentGuide(segmentLines,segmentGroup,1,1,0,0);
+    assert(segmentLines.empty());
+    addSegmentGuide(segmentLines,segmentGroup,999,2,0,0);
+    assert(segmentLines.empty());
+    Group neighbourGroup{};
+    neighbourGroup.count=4;
+    neighbourGroup.rows[0]=Row{0,0,0,0,0,1};
+    neighbourGroup.rows[1]=Row{1,0,0,0,0,2};
+    neighbourGroup.rows[2]=Row{0,1,0,0,0,3};
+    neighbourGroup.rows[3]=Row{1,1,0,0,0,4};
+    neighbourGroup.road=true;
+    neighbourGroup.length=3;
+    neighbourGroup.edges[0]={0,1};
+    neighbourGroup.edges[1]={1,2};
+    neighbourGroup.edges[2]={2,3};
+    std::vector<Line> neighbours;
+    addNeighbourGuides(neighbours,neighbourGroup,2,100,100);
+    assert(neighbours.size()==11);
+    neighbourGroup.road=false;
+    neighbourGroup.length=2;
+    neighbourGroup.mesh[0]=Triangle{{0,1,2}};
+    neighbourGroup.mesh[1]=Triangle{{1,3,2}};
+    neighbours.clear();
+    addNeighbourGuides(neighbours,neighbourGroup,2,100,100);
+    assert(neighbours.size()==16);
+    neighbours.clear();
+    addNeighbourGuides(neighbours,neighbourGroup,1,100,100);
+    assert(neighbours.size()==10);
+    // Two connected rays separated by less than 15 degrees: nearest wins.
+    neighbourGroup.rows[0]=Row{0,0,0,0,0,1};
+    neighbourGroup.rows[1]=Row{1,0,0,0,0,2};
+    neighbourGroup.rows[2]=Row{2,.1f,0,0,0,3};
+    neighbourGroup.rows[3]=Row{0,1,0,0,0,4};
+    neighbourGroup.mesh[0]=Triangle{{0,1,2}};
+    neighbourGroup.mesh[1]=Triangle{{0,2,3}};
+    neighbours.clear();
+    addNeighbourGuides(neighbours,neighbourGroup,1,100,100);
+    assert(neighbours.size()==10);
+    assert(neighbours[0].end.x==1 && neighbours[0].end.z==0);
+    assert(neighbours[5].end.x==0 && neighbours[5].end.z==1);
+    neighbours.clear();
+    addNeighbourGuides(neighbours,neighbourGroup,1,100,100,true);
+    assert(neighbours.size()==10);
+    assert(neighbours[0].start.x==1 && neighbours[0].end.x==0);
+    assert(neighbours[5].start.z==1 && neighbours[5].end.z==0);
+    assert(std::abs(neighbours[1].start.x-.75)<1e-10);
+    PlacementPlaneFilter heightFilter;
+    assert(heightFilter.sample(1,1000,10)==10);
+    const double smoother=heightFilter.sample(1,1100,11);
+    assert(smoother>10 && smoother<11);
+    PlacementPlaneFilter fasterFilter;
+    fasterFilter.sample(1,1000,10);
+    fasterFilter.sample(1,1050,11);
+    assert(std::abs(fasterFilter.sample(1,1100,11)-smoother)<1e-10);
+    assert(heightFilter.sample(2,1150,5)==5);
+    heightFilter.reset();
+    assert(heightFilter.sample(2,1200,12)==12);
+    auto shifted=previewLines;
+    addPlacementGuides(shifted,g,40,300,0,2.27);
+    const auto unshifted=shifted;
+    const auto* stick=std::find_if(g.rows,g.rows+g.count,[](const Row& r){return r.id==40;});
+    assert(stick!=g.rows+g.count);
+    movePlacementPlane(shifted,g,40,stick->mark-3.0);
+    for(size_t i=0;i<shifted.size();++i){
+        for(const auto pair:{std::pair{shifted[i].start,unshifted[i].start},std::pair{shifted[i].end,unshifted[i].end}}){
+            assert(pair.first.x==pair.second.x && pair.first.z==pair.second.z);
+            assert(std::abs(pair.first.y-pair.second.y+2.98)<1e-10);
+        }
+    }
+    std::vector<Line> dashes;
+    addPlacementCircle(dashes,g.rows[0],1.5,0);
+    assert(dashes.size()==placementDashCount(1.5));
+    std::vector<Line> distantDashes;
+    addPlacementCircle(distantDashes,g.rows[0],12.0,0);
+    assert(distantDashes.size()==placementDashCount(12.0));
+    assert(distantDashes.size()>dashes.size()*7);
+    for(const auto* circle:{&dashes,&distantDashes}){
+        for(const auto& line:*circle){
+            const double length=std::hypot(line.end.x-line.start.x,line.end.z-line.start.z);
+            assert(std::abs(length-placementDashLength)<.001);
+        }
+    }
+    std::vector<Line> tinyDashes;
+    addPlacementCircle(tinyDashes,g.rows[0],.05,0);
+    assert(!tinyDashes.empty());
+    addPlacementCircle(tinyDashes,g.rows[0],0,0);
+    for(size_t i=0;i<dashes.size();++i){
+        for(const auto& point:{dashes[i].start,dashes[i].end}){
+            assert(std::abs(std::hypot(point.x-g.rows[0].x,point.z-g.rows[0].z)-1.5)<1e-10);
+            assert(std::abs(point.y-(g.rows[0].mark+.02))<1e-10 && point.pad==point.z);
+        }
+        assert(std::memcmp(&dashes[i].end,&dashes[(i+1)%dashes.size()].start,sizeof(Point))!=0);
+    }
+    circleHint=circleHintState(1,40,true);
+    assert(circlesShownFor(1,40) && !circlesShownFor(0,40) && !circlesShownFor(1,41));
+    circleHint=circleHintState(1,40,false);
+    assert(!circlesShownFor(1,40));
+    circleHint=0;
+    std::vector<Line> zeroInner,zeroOuter,zeroBoth;
+    addArc(zeroInner,g.rows[0],0,turn,Radii{0,300});
+    addArc(zeroOuter,g.rows[0],0,turn,Radii{150,0});
+    addArc(zeroBoth,g.rows[0],0,turn,Radii{0,0});
+    assert(zeroInner.size()==circleSteps && zeroOuter.size()==circleSteps && zeroBoth.empty());
+    assert(sameColour(zeroInner[0].from,ringColour(1)) && sameColour(zeroOuter[0].from,ringColour(0)));
+    std::vector<Line> onePattern;
+    addDynamicPlacementGuides(onePattern,g,40,300,Radii{0,300},0,99.453,150.0,2.27);
+    unsigned yellowCount=0;
+    for(const auto& line:onePattern){
+        assert(guideColourIndex(line.from)!=0);
+        if(guideColourIndex(line.from)==1) ++yellowCount;
+    }
+    assert(yellowCount>0);
+    auto pattern=[](Radii radii,double maxDistance){
+        std::vector<std::pair<int,unsigned>> result;
+        repeatPlacementRings(radii,maxDistance,[&](int cm,unsigned ring){result.emplace_back(cm,ring);});
+        return result;
+    };
+    using Pattern=std::vector<std::pair<int,unsigned>>;
+    assert(pattern({100,250},7.5)==Pattern({{100,0},{250,1},{350,0},{500,1},{600,0},{750,1}}));
+    assert(pattern({250,100},7.5)==Pattern({{100,1},{250,0},{350,1},{500,0},{600,1},{750,0}}));
+    assert(pattern({150,300},6)==Pattern({{150,0},{300,1},{450,0},{600,1}}));
+    assert(pattern({300,150},6)==Pattern({{150,1},{300,0},{450,1},{600,0}}));
+    assert(pattern({300,300},12)==Pattern({{300,0},{600,0},{900,0},{1200,0}}));
+    assert(pattern({0,300},12)==Pattern({{300,1},{600,1},{900,1},{1200,1}}));
+    assert(pattern({0,0},12).empty());
+    std::vector<Line> equal;
+    addArc(equal,g.rows[0],0,turn,Radii{300,300});
+    assert(equal.size()==circleSteps);
+    auto noPreview=previewLines;
+    applyGuideSettings(noPreview,customSettings,true);
+    assert(noPreview.empty());
+    auto ringsOnly=previewLines;
+    customSettings.previewRings=true;
+    applyGuideSettings(ringsOnly,customSettings,true);
+    assert(!ringsOnly.empty() && ringsOnly.size()<previewLines.size());
+    for(const auto& line:ringsOnly)
+        assert(line.from.a==.5f && (line.from.g==1.f));
+    auto rulerOnly=previewLines;
+    customSettings.ruler=true;
+    customSettings.previewRings=false;
+    applyGuideSettings(rulerOnly,customSettings,true);
+    assert(!rulerOnly.empty() && rulerOnly.size()+ringsOnly.size()==previewLines.size());
+    for(const auto& line:rulerOnly) assert(line.from.a==.5f && line.from.r==1.f && line.from.g==.30f);
+    auto outlined=previewLines;
+    customSettings.outline=true;
+    applyGuideSettings(outlined,customSettings,true);
+    assert(outlined.size()==3*rulerOnly.size());
+    const size_t darkCount=outlined.size()-rulerOnly.size();
+    for(size_t i=0;i<darkCount;++i){
+        assert(outlined[i].from.r==.025f && outlined[i].from.a==.5f);
+        assert(outlined[i].start.pad==outlined[i].start.z);
+    }
+    for(size_t i=0;i<rulerOnly.size();++i)
+        assert(!std::memcmp(&outlined[darkCount+i],&rulerOnly[i],sizeof(Line)));
+    auto permanent=ready.lines;
+    applyGuideSettings(permanent,customSettings,false);
+    assert(permanent.size()==ready.lines.size());
+    StickRadii liveRadii;
+    liveRadii.lastApplied=Radii{240,350};
+    assert(activateGuideSettings(customSettings,liveRadii));
+    assert(!hideFeatureEnabled && editToggleEnabled && liveRadii.defaults==customSettings.defaults && !liveRadii.lastApplied);
+    assert(!activateGuideSettings(customSettings,liveRadii));
+    assert(activateGuideSettings(defaults,liveRadii) && hideFeatureEnabled && !editToggleEnabled);
     const auto& center=g.rows[0];
     for(bool road : {true,false}){
         Group guideGroup=g;
@@ -296,6 +559,11 @@ int main(){
     assert(displayedRadii(radii,panel,0,20,true)==groupValues);
     assert(!displayedRadii(radii,panel,0,20,false));
     assert(displayedRadii(radii,panel,1,40,true)==defaultRadii);
+    // Group preview never changes other sticks until the dialog is closed.
+    assert(radii.get(0,20)==defaultRadii);
+    panel.applyToGroup=false;
+    assert(displayedRadii(radii,panel,0,20,true)==defaultRadii);
+    assert(displayedRadii(radii,panel,0,40,true)==groupValues);
     panel.open=false;
     assert(displayedRadii(radii,panel,0,40,true)==custom);
     radii.setGroup(0,g,groupValues);

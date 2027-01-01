@@ -51,6 +51,12 @@ inline bool append(LineBuffer& dst, std::span<const Line> extra, Storage storage
 
 constexpr double turn=2*std::numbers::pi;
 constexpr int circleSteps=96;
+enum class PlacementPreviewMode {off,crosshair,segment,reverse};
+constexpr PlacementPreviewMode nextPreviewMode(PlacementPreviewMode mode){
+    return mode==PlacementPreviewMode::off ? PlacementPreviewMode::crosshair :
+           mode==PlacementPreviewMode::crosshair ? PlacementPreviewMode::segment :
+           mode==PlacementPreviewMode::segment ? PlacementPreviewMode::reverse : PlacementPreviewMode::off;
+}
 using Radii=std::array<int,2>;  // centimetres
 constexpr Radii defaultRadii{150,300};
 inline Colour ringColour(size_t ring) {
@@ -62,6 +68,7 @@ inline void addArc(std::vector<Line>& out,const Row& center,double start,double 
     const int steps=int(std::ceil(std::abs(span)*circleSteps/turn));
     for(size_t ring=0;ring<radii.size();++ring) {
         const double radius=radii[ring]/100.0;
+        if(radius<=0 || (ring==1 && radii[0]==radii[1])) continue;
         const Colour color=ringColour(ring);
         auto point=[&](double angle){
             double z=center.z+radius*std::sin(angle);
@@ -121,8 +128,45 @@ inline void addPlacementGuides(std::vector<Line>& out,const Group& group,unsigne
     }
 }
 
+// Frame-rate independent smoothing of the sampled terrain steps, not the
+// actual grade values or measurement distances. Reset on site changes.
+struct PlacementPlaneFilter {
+    double height=0;
+    uint64_t time=0;
+    uintptr_t site=0;
+    bool valid=false;
+    void reset(){valid=false;}
+    double sample(uintptr_t currentSite,uint64_t now,double target){
+        if(!valid || site!=currentSite || now-time>500 || std::abs(target-height)>5){
+            height=target;
+            valid=true;
+        } else {
+            const double alpha=-std::expm1(-double(now-time)/100.0);
+            height+=(target-height)*alpha;
+            if(std::abs(target-height)<.001) height=target;
+        }
+        site=currentSite;
+        time=now;
+        return height;
+    }
+};
+
+// Experimental visual plane: do not change X/Z measurement geometry,
+// saved circle elevations, or the stick's actual grade mark.
+inline void movePlacementPlane(std::vector<Line>& lines,const Group& group,unsigned id,double groundY){
+    if(!std::isfinite(groundY)) return;
+    const auto* end=group.rows+group.count;
+    const auto* center=std::find_if(group.rows,end,[id](const Row& row){return row.id==id;});
+    if(center==end) return;
+    const double offset=groundY+.02-center->mark;
+    for(auto& line:lines){
+        line.start.y+=offset;
+        line.end.y+=offset;
+    }
+}
+
 inline void addDistanceNumber(std::vector<Line>& out,const Row& center,double tickX,double tickZ,
-                              double playerX,double playerZ,int metres) {
+                              double playerX,double playerZ,int metres,double slope=0) {
     // Lay a rounded vector font flat beside the guide ray. Its baseline is
     // perpendicular to the ray, and the glyphs rise away from the measurement
     // origin so their lower edge always faces back toward it.
@@ -144,9 +188,10 @@ inline void addDistanceNumber(std::vector<Line>& out,const Row& center,double ti
     const Colour colour{.35f,.86f,1.f,1.f};
     auto point=[&](double u,double v){
         const double across=u-total*.5;
-        const double px=originX+sideX*across+axisX*v*height;
-        const double pz=originZ+sideZ*across+axisZ*v*height;
-        const double py=center.mark+heightOffset;
+        const double glyphAlong=v*height/std::hypot(1.,slope);
+        const double px=originX+sideX*across+axisX*glyphAlong;
+        const double pz=originZ+sideZ*across+axisZ*glyphAlong;
+        const double py=center.mark+heightOffset+slope*((px-center.x)*axisX+(pz-center.z)*axisZ);
         return Point{px,py,pz,pz};
     };
     double cursor=0;
@@ -221,24 +266,141 @@ inline void addDistanceNumber(std::vector<Line>& out,const Row& center,double ti
     }
 }
 
+// True 3D distance between two grade marks.
+// Tick spacing is measured along the inclined line rather than in X/Z.
+inline void addSegmentGuide(std::vector<Line>& out,const Group& group,unsigned previousId,unsigned currentId,
+                            double playerX,double playerZ,int tickBudget=40000){
+    if(!previousId || !currentId || previousId==currentId) return;
+    const auto* end=group.rows+group.count;
+    const auto* a=std::find_if(group.rows,end,[previousId](const Row& row){return row.id==previousId;});
+    const auto* b=std::find_if(group.rows,end,[currentId](const Row& row){return row.id==currentId;});
+    if(a==end || b==end) return;
+    const double dx=double(b->x)-a->x, dy=double(b->mark)-a->mark, dz=double(b->z)-a->z;
+    const double horizontal=std::hypot(dx,dz), length=std::hypot(horizontal,dy);
+    if(length<=1e-8 || !std::isfinite(length)) return;
+    constexpr double lift=.02, spacing=.25;
+    constexpr Colour colour{.35f,.86f,1.f,1.f};
+    constexpr double labelRange=6.;
+    const double sx=horizontal>1e-8?-dz/horizontal:1., sz=horizontal>1e-8?dx/horizontal:0.;
+    auto at=[&](double distance,double side=0.){
+        const double t=distance/length;
+        const double x=a->x+dx*t+sx*side, z=a->z+dz*t+sz*side;
+        return Point{x,a->mark+dy*t+lift,z,z};
+    };
+    out.push_back({at(0),at(length),colour,colour});
+    // A very long segment still shows the full baseline; bound ticks.
+    const int count=int(std::min(double(tickBudget),std::floor(length/spacing+1e-8)));
+    for(int tick=1;tick<=count;++tick){
+        const double d=tick*spacing;
+        const double half=tick%4==0?.10:.045;
+        out.push_back({at(d,-half),at(d,half),colour,colour});
+        const Point p=at(d);
+        if(tick%4==0 && horizontal>1e-8 && std::hypot(p.x-playerX,p.z-playerZ)<=labelRange)
+            addDistanceNumber(out,*a,p.x,p.z,playerX,playerZ,tick/4,dy/horizontal);
+    }
+}
+
+// Measure actual connected edges from the selected stick. For pads the
+// triangles include interior neighbours; deduplicate shared triangle sides.
+inline void addNeighbourGuides(std::vector<Line>& out,const Group& group,unsigned id,
+                               double playerX,double playerZ,bool reverse=false){
+    if(!id || group.count<2 || group.count>limit) return;
+    const auto* end=group.rows+group.count;
+    const auto* center=std::find_if(group.rows,end,[id](const Row& row){return row.id==id;});
+    if(center==end) return;
+    const unsigned selected=unsigned(center-group.rows);
+    std::array<bool,limit> adjacent{};
+    auto mark=[&](unsigned a,unsigned b){
+        if(a>=group.count || b>=group.count || a==b) return;
+        if(a==selected) adjacent[b]=true;
+        if(b==selected) adjacent[a]=true;
+    };
+    if(group.count==2) mark(0,1);
+    else if(group.road){
+        for(unsigned i=0;i<std::min(group.length,limit);++i)
+            mark(group.edges[i].a,group.edges[i].b);
+    } else {
+        for(unsigned i=0;i<std::min(group.length,2*limit);++i){
+            const auto& v=group.mesh[i].vertex;
+            for(unsigned j=0;j<3;++j) mark(v[j],v[(j+1)%3]);
+        }
+    }
+    struct Ray {unsigned index; double x,z,length;};
+    std::array<Ray,limit> rays{},accepted{};
+    size_t count=0,shown=0;
+    for(unsigned i=0;i<group.count;++i){
+        if(!adjacent[i]) continue;
+        const double dx=double(group.rows[i].x)-center->x;
+        const double dz=double(group.rows[i].z)-center->z;
+        const double horizontal=std::hypot(dx,dz);
+        const double length=std::hypot(horizontal,double(group.rows[i].mark)-center->mark);
+        if(horizontal>1e-8) rays[count++]={i,dx/horizontal,dz/horizontal,length};
+    }
+    // Nearest actual 3D neighbour wins. Compare the projected directions
+    // because visually crowded guides overlap in the plan view.
+    std::sort(rays.begin(),rays.begin()+count,[](const Ray& a,const Ray& b){
+        return a.length==b.length?a.index<b.index:a.length<b.length;
+    });
+    const double cosMinAngle=std::cos(std::numbers::pi/12);
+    for(size_t i=0;i<count;++i){
+        const auto& ray=rays[i];
+        if(std::any_of(accepted.begin(),accepted.begin()+shown,[&](const Ray& other){
+            return ray.x*other.x+ray.z*other.z>cosMinAngle;
+        })) continue;
+        accepted[shown++]=ray;
+    }
+    const int tickBudget=12000/int(std::max<size_t>(1,shown));
+    for(size_t i=0;i<shown;++i){
+        const unsigned neighbour=group.rows[accepted[i].index].id;
+        addSegmentGuide(out,group,reverse?neighbour:id,reverse?id:neighbour,playerX,playerZ,tickBudget);
+    }
+}
+
+// World-space dash length; distribute the small remainder across gaps
+// so each circle closes seamlessly without changing the dash length.
+constexpr double placementDashLength=.20;
+inline size_t placementDashCount(double radius){
+    if(!std::isfinite(radius) || radius<=0) return 0;
+    return std::max<size_t>(1,size_t(std::round(turn*radius/(2*placementDashLength))));
+}
 inline void addPlacementCircle(std::vector<Line>& out,const Row& base,double radius,size_t ring) {
-    if(radius<=0) return;
-    constexpr int steps=64;
+    const size_t count=placementDashCount(radius);
+    if(!count) return;
+    const double pitch=turn/count;
+    const double width=std::min(placementDashLength/radius,pitch*.75);
     const double centerX=base.x;
     const double centerZ=base.z;
     const double y=base.mark+.02;
     const Colour color=ringColour(ring);
-    auto point=[&](int i){
-        const double angle=turn*i/steps;
+    auto point=[&](double angle){
         const double px=centerX+radius*std::cos(angle);
         const double pz=centerZ+radius*std::sin(angle);
         return Point{px,y,pz,pz};
     };
-    auto previous=point(0);
-    for(int i=1;i<=steps;++i){
-        const auto next=i==steps?point(0):point(i);
-        out.push_back({previous,next,color,color});
-        previous=next;
+    for(size_t i=0;i<count;++i){
+        const double start=pitch*i;
+        // Very small rings still need curved rather than straight diameters.
+        const int steps=std::max(1,int(std::ceil(width/(turn/24))));
+        for(int j=0;j<steps;++j)
+            out.push_back({point(start+width*j/steps),point(start+width*(j+1)/steps),color,color});
+    }
+}
+
+// Repeat complete patterns in integer centimetres, preserving each ring's
+// original colour even when the radii are reversed. Coincident rings share
+// one stroke (ring 1); a zero radius contributes nothing.
+template<class Emit>
+void repeatPlacementRings(const Radii& pattern,double maxDistance,Emit emit){
+    if(!std::isfinite(maxDistance) || maxDistance<=0) return;
+    const unsigned outer=pattern[1]>pattern[0]?1u:0u;
+    const unsigned inner=1u-outer;
+    const int period=pattern[outer];
+    if(period<=0) return;
+    const int end=int(std::floor(std::min(maxDistance,100.0)*100+1e-8));
+    for(int base=0;base<end;base+=period){
+        if(pattern[inner]>0 && pattern[inner]<period && base+pattern[inner]<=end)
+            emit(base+pattern[inner],inner);
+        if(base+period<=end) emit(base+period,outer);
     }
 }
 
@@ -314,27 +476,24 @@ inline void addDynamicPlacementGuides(std::vector<Line>& out,const Group& group,
             addDistanceNumber(out,*center,px,pz,playerX,playerZ,tick/4);
     }
 
-    const double first=patternRadii[0]/100.0;
-    const double second=patternRadii[1]/100.0;
-    if(first<=0 || second<=0) return;
-    double circleAt=first;
-    if(circleAt<=extended)
-        addPlacementCircle(out,*center,circleAt,0);
-    if(std::abs(second-first)>1e-6){
-        if(second<=extended)
-            addPlacementCircle(out,*center,second,1);
-    }
-    circleAt=std::max(first,second);
-    std::array<double,2> delta{first,std::abs(second-first)};
-    if(delta[1]<=1e-6) delta[1]=first;
-    size_t nextRing=0;
-    while(circleAt<extended){
-        const double next=circleAt+delta[nextRing];
-        if(next<=circleAt+1e-6 || next>extended) break;
-        circleAt=next;
-        addPlacementCircle(out,*center,circleAt,nextRing);
-        nextRing=1-nextRing;
-    }
+    // Bound uncommon combinations of a very small repeat interval and a
+    // distant player; keep complete nearer rings rather than overloading the
+    // engine line buffer. Do not change their dash spacing.
+    constexpr size_t previewRingBudget=1u<<16;
+    const size_t ringStart=out.size();
+    bool budgetExhausted=false;
+    repeatPlacementRings(patternRadii,extended,[&](int radius,unsigned ring){
+        if(budgetExhausted) return;
+        const double metres=radius/100.0;
+        const size_t count=placementDashCount(metres);
+        const double width=std::min(placementDashLength/metres,(turn/count)*.75);
+        const size_t segments=count*std::max(1,int(std::ceil(width/(turn/24))));
+        if(segments>previewRingBudget-(out.size()-ringStart)){
+            budgetExhausted=true;
+            return;
+        }
+        addPlacementCircle(out,*center,metres,ring);
+    });
 }
 
 // Use the two rays of each incident triangle. Their short arcs tile the
