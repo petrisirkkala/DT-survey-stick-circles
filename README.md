@@ -25,20 +25,58 @@ each stick yourself.
 
 Each line starts at 2.27 m. The nearest one extends to your distance from
 the starting stick plus 4 m, up to 100 m. Metre labels appear within 6 m
-of you, on the far side of the line.
+of you, on the far side of the line. The crosshair follows the ground
+height beneath the player with a short, frame-rate-independent smoothing
+period. Its distances remain horizontal.
+
+Cycle the placement preview to choose:
+
+- **Off**: hide temporary guides.
+- **Crosshair**: horizontal ruler and dashed spacing rings.
+- **From stick**: 3D distance measured from the selected stick toward its
+  directly connected Road or Pad neighbours.
+- **To stick**: reverse each ruler so its zero is at the neighbouring stick.
+
+The two stick-to-stick modes measure along the actual sloping grade segment.
+When no stick is being edited, the live placement ghost becomes the measuring
+point. In Pad mode it measures to up to six nearby sticks in distinct directions;
+in Road mode it uses the nearest road segment's endpoints. These preview
+neighbours are estimates, not a prediction of the final grading network.
+When two neighbouring directions differ by less than 15 degrees, the closer
+stick has priority. Exact total distances are labelled to the nearest centimetre
+near the destination end. Overlapping text is omitted, prioritising angles
+and then exact total distances. Labels face the camera for readability.
+The game's own grade lines and manually enabled circles are unaffected.
+
+### Turn and grade-change angles
+
+Adjacent measurement rays show a horizontal angle (phi) and signed grade
+change (theta), rounded to whole degrees. A positive grade change indicates
+a valley, a negative change a crest; zero means the longitudinal grade
+continues unchanged. A square marker appears within one degree of a
+horizontal right angle, and a double marker near 180 degrees. The marker
+connects the sloping rulers visually; it is not a 3D angle protractor.
+
+![Edit mode showing a 90 degree corner and a second 41 degree angle, with separate horizontal and grade-change readings](docs/angle-guides-edit.png)
+
+![Live ghost stick placement on a pad, with multiple distance rulers, turn angles, and grade-change readings](docs/ghost-angle-guides.png)
 
 ## Controls
 
 | While you are… | Action | Keyboard | Xbox |
 | --- | --- | --- | --- |
-| Placing sticks | Show or hide the ruler and preview rings | Caps Lock | Hold Back |
-| Editing a stick | Toggle that stick’s two circles | Tap Space | Tap Back |
-| Editing a stick | Adjust the radii | Hold Space | Hold Back |
+| Placing sticks | Cycle stick preview modes | Caps Lock | Hold Back |
+| Editing a stick | Toggle that stick’s two circles | Tap R | Tap A |
+| Editing a stick | Adjust the radii | Hold R | Hold A |
 | Using the tool | Show or hide all guides for this session | Ctrl+Alt+C | — |
 
 Hold for half a second. If **Back** is bound to Grade grid, tapping it during
 placement switches the grid on release. Holding it leaves the grid unchanged.
 Expand **F1** to see the shortcuts for your current input device.
+Open **Distance Guides > Settings > Key bindings** to change the three
+keyboard shortcuts and choose A or Back for stick editing. Back still toggles
+the preview during placement; Interact follows the game-defined binding. The mod loader also stores these keyboard
+shortcuts in `mod_configs/stick_circles.ini`.
 
 ## Repeat a spacing pattern
 
@@ -46,16 +84,22 @@ The orange and yellow circles start at **1.5 m** and **3 m**. The preview
 repeats those gaps from the same centre, so the next rings are at **4.5 m**
 and **6 m**. For alternating gaps of 1 m and 1.5 m, set the radii to **1 m**
 and **2.5 m**. The rings then fall at **1, 2.5, 3.5, 5, 6 and 7.5 m**.
+Temporary preview rings use approximately 20 cm dashes at every radius; saved stick circles are solid.
+The order of the two radii does not matter; each retains its selected
+colour. Equal radii repeat as a single ring at that spacing.
 
 ![Distance Guides panel and orange and yellow guide circles at Flower Hill](docs/distance-guides-flower-hill.png)
 
-While editing a stick, hold **Space** or **Back** to open **Distance Guides**.
+While editing a stick, hold **R** or **A** to open **Distance Guides**.
 
-- Drag a slider, enter a value in metres or use left and right for 0.10 m steps.
-- Choose **Apply** to change the selected stick. Tick **Apply to group** first
-  to change every stick in the group, including those with circles turned off.
+- Drag a slider, enter a value in metres or use left and right for 0.05 m steps.
+  Set a radius to **0** to disable just that ring.
+- Changes to the selected stick are saved automatically. Tick **Apply to all red sticks** (or the current colour)
+  to preview the same radii on the other sticks. Unticking restores the others'
+  previous radii; closing while checked saves the radii for the entire group,
+  including sticks with circles turned off.
 - Move focus with the D-pad, arrow keys or **Tab**. Press **A**, **Enter** or
-  **Space** to activate a checkbox or button. **Esc** or **B** cancels.
+  **Space** to activate a checkbox or button. **Esc** or **B** closes.
 
 New sticks follow your last circle toggle, starting with circles off. The last
 radii you applied become the defaults for new sticks and for sticks without
@@ -65,6 +109,22 @@ Only the selected group’s guides appear. Each stick’s own circles sit at
 its grade mark. Road sticks have full circles. On a Pad with triangles, the
 guides follow the angles of the triangles meeting at each stick. A Pad with
 only one or two sticks uses full circles.
+
+## Personalise the distance guides
+
+Open **Distance Guides** while editing a stick (hold **R** or **A**),
+then choose **Settings**. Use the independent switches for placement preview
+rings, the ruler and crosshair, and the ability to hide stick groups.
+Manually enabled stick circles are not affected by the preview switch.
+
+Choose default radii, individual colour swatches for the first ring, second
+ring and ruler, line opacity and an optional dark ruler outline. Changes take effect immediately and are saved automatically
+for future sessions; **Reset defaults** restores the original defaults.
+Optionally enable **Interact toggles stick editing** to finish editing by
+tapping the same Interact binding again; it is off by default.
+If group hiding is disabled, hidden sticks are shown without erasing their
+saved preferences. Re-enabling the feature restores those preferences.
+Existing per-stick radii and saved circle visibility are unchanged.
 
 ## Hide stick groups and preview them on the map
 

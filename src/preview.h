@@ -2,7 +2,101 @@
 #include "camera.h"
 #include "grade_lines.h"
 
-// Same group and persistent ID used by the height editor on 8bc760ee0dcf.
+// Stable ground-height query, as mapped in Community Loader 4.1.7.
+// Check the exact game ID and entry bytes before calling it.
+bool placementGroundHeight(uintptr_t site,double x,double z,double& height){
+    constexpr uint32_t groundRva=0xD19D00;
+    if(!site || !std::isfinite(x) || !std::isfinite(z) ||
+       !api || !api->game || !api->game_id || std::strcmp(api->game_id,"8bc760ee0dcf")) return false;
+    __try {
+        const auto* code=api->game+groundRva;
+        if(std::memcmp(code,"\xc5\xe0\x57\xdb\x44\x8b\x81\x20\x2c\x00\x00\xc5\xfa\x10\xa1\x24",16)) return false;
+        using GroundFn=float (*)(uintptr_t,float,float);
+        const double sampled=reinterpret_cast<GroundFn>(api->game+groundRva)(site,float(x),float(z));
+        if(!std::isfinite(sampled) || std::abs(sampled)>100000) return false;
+        height=sampled;
+        return true;
+    } __except(EXCEPTION_EXECUTE_HANDLER){return false;}
+}
+
+// Stable: the ghost renderer and placement action both call 0x11c4ac0
+// to prepare a 28-byte candidate, then 0x11c5b50 to validate it. Observe
+// only the renderer's validation call; never modify its result or the site.
+struct GhostPlacementSample {
+    uintptr_t site=0;
+    ULONGLONG time=0;
+    unsigned group=8;
+    float x=0,z=0,mark=0;
+};
+SRWLOCK ghostSampleLock=SRWLOCK_INIT;
+GhostPlacementSample latestGhost{};
+void* originalGhostValidation=nullptr;
+void* originalGhostPrepare=nullptr;
+uint8_t observeGhostPrepare(uintptr_t site,void* candidate){
+    const auto result=reinterpret_cast<uint8_t(*)(uintptr_t,void*)>(originalGhostPrepare)(site,candidate);
+    if(!result){
+        AcquireSRWLockExclusive(&ghostSampleLock);
+        latestGhost={};
+        ReleaseSRWLockExclusive(&ghostSampleLock);
+    }
+    return result;
+}
+bool readGhostSample(uintptr_t site,unsigned group,GhostPlacementSample& sample){
+    AcquireSRWLockShared(&ghostSampleLock);
+    sample=latestGhost;
+    ReleaseSRWLockShared(&ghostSampleLock);
+    return sample.site==site && sample.group==group && GetTickCount64()-sample.time<150;
+}
+uintptr_t observeGhostPlacement(uintptr_t site,const void* candidate){
+    const auto result=reinterpret_cast<uintptr_t(*)(uintptr_t,const void*)>(originalGhostValidation)(site,candidate);
+    GhostPlacementSample sample{};
+    if(!result && site && candidate){
+        __try {
+            const auto p=reinterpret_cast<uintptr_t>(candidate);
+            sample={site,GetTickCount64(),field<unsigned char>(p,0),
+                    field<float>(p,0x10),field<float>(p,0x14),field<float>(p,0x18)};
+            if(sample.group>=8 || !std::isfinite(sample.x) || !std::isfinite(sample.z) ||
+               !std::isfinite(sample.mark) || std::abs(sample.x)>100000 ||
+               std::abs(sample.z)>100000 || std::abs(sample.mark)>100000) sample={};
+        } __except(EXCEPTION_EXECUTE_HANDLER){sample={};}
+    }
+    AcquireSRWLockExclusive(&ghostSampleLock);
+    latestGhost=sample;
+    ReleaseSRWLockExclusive(&ghostSampleLock);
+    static GhostPlacementSample lastLogged{};
+    if(sample.site && (sample.site!=lastLogged.site || sample.time-lastLogged.time>=1000) &&
+       (sample.site!=lastLogged.site || sample.group!=lastLogged.group ||
+        std::hypot(double(sample.x)-lastLogged.x,double(sample.z)-lastLogged.z)>.05 ||
+        std::abs(sample.mark-lastLogged.mark)>.05)){
+        api->Log(mod,"Ghost candidate group=%u x=%.3f z=%.3f mark=%.3f",sample.group,sample.x,sample.z,sample.mark);
+        lastLogged=sample;
+    }
+    return result;
+}
+bool installGhostProbe(){
+    const bool ready=api->HookCall(mod,0x11cb3fa,0x11c5b50,reinterpret_cast<void*>(&observeGhostPlacement),
+                                   &originalGhostValidation)!=0;
+    if(ready) api->HookCall(mod,0x11cb3e5,0x11c4ac0,reinterpret_cast<void*>(&observeGhostPrepare),
+                            &originalGhostPrepare);
+    return ready;
+}
+
+// Stable camera/aim ray: the native game updates it together with the
+// placement candidate (0xd26380). It is more reliable for on-screen text
+// orientation than the walker's centre, which is not the camera position.
+GuideView measureGuideView(uintptr_t site){
+    __try {
+        if(!site || !field<unsigned char>(site,0x249d8)) return {};
+        const double x=field<float>(site,0x24a00);
+        const double y=field<float>(site,0x24a04);
+        const double z=field<float>(site,0x24a08);
+        if(!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
+           std::abs(x*x+y*y+z*z-1.)>.03) return {};
+        return {x,z};
+    } __except(EXCEPTION_EXECUTE_HANDLER){return {};}
+}
+
+// Read the same target as the game's grade-stick height editor.
 bool editor(uintptr_t site,unsigned& group,unsigned& id){
     __try {
         group=field<unsigned>(site,0x1b24);
@@ -14,9 +108,16 @@ bool gradeStickToolActive(uintptr_t site){
     __try { return site && field<int>(site,0xa88)==1; }
     __except(EXCEPTION_EXECUTE_HANDLER){ return false; }
 }
+std::atomic<PlacementPreviewMode> placementPreviewMode{PlacementPreviewMode::crosshair};
+void cyclePlacementPreview(){
+    const auto next=nextPreviewMode(placementPreviewMode.load());
+    placementPreviewMode=next;
+    const char* name=next==PlacementPreviewMode::off?"off":next==PlacementPreviewMode::crosshair?"crosshair":
+                    next==PlacementPreviewMode::reverse?"reverse":"stick-to-stick";
+    api->Log(mod,"placement preview %s",name);
+}
 void resolveDeferredGridAction(uintptr_t site,bool placementMode,bool backDown,
                                bool longHold,ULONGLONG now);
-#include "stick_radii.h"
 #include "radii_file.h"
 #include "radius_panel.h"
 
@@ -112,16 +213,28 @@ void frame(uintptr_t site){
     static RadiusPanel panel{};
     static StickRadii radii{};
     static RadiiFile radiiFile{};
-    static bool radiiLoaded=false, placementPreviewVisible=true;
+    static bool radiiLoaded=false;
     static Press space{}, back{}, placementBack{};
     static DWORD backSlot=XUSER_MAX_COUNT;
     static bool visible=true, active=false;
     static bool wasMultiplayer=false;
+    panel.saveSettingsIfDue(GetTickCount64());
     int player=-1;
     const bool multiplayer=site && api->Session(&player);
     if(wasMultiplayer!=multiplayer) selectVisibilitySite(0);
     wasMultiplayer=multiplayer;
     selectVisibilitySite(site);
+    if(!radiiLoaded){
+        guideSettings.defaults=loadRadii();
+        char setting[128]{};
+        if(api->Setting(mod,"guide preferences",setting,sizeof setting))
+            decodeGuideSettings(setting,guideSettings);
+        hideFeatureEnabled=guideSettings.hiding;
+        editToggleEnabled=guideSettings.editToggle;
+        loadEditPad();
+        radii.defaults=guideSettings.defaults;
+        radiiLoaded=true;
+    }
     if(multiplayer && visibilityHooks) multiplayerVisibility();
     if(!site || fault || multiplayer) {
         lastSite=0;
@@ -129,10 +242,11 @@ void frame(uintptr_t site){
         placement.fill({});
         editingGroup=8;
         editingId=0;
+        panel.finishBeforeTransition(radii,radiiFile,view);
         radii.clear();
         radiiFile={};
-        panel.close();
         panelSite=0;
+        circleHint=0;
         space={};
         back={};
         placementBack={};
@@ -148,7 +262,9 @@ void frame(uintptr_t site){
         publishLabels(nextLabels);
         return;
     }
-    bool changed=api->KeyPressed(mod,"toggle")!=0;
+    const bool globalPressed=api->KeyPressed(mod,guideBindings[0].setting)!=0;
+    const bool previewPressed=api->KeyPressed(mod,guideBindings[1].setting)!=0;
+    bool changed=globalPressed && !panel.open;
     if(changed) visible=!visible;
     guidesEnabled=visible;
     bool savePathChanged=false;
@@ -167,6 +283,8 @@ void frame(uintptr_t site){
                     newIdsFrom[group]=before.count ? before.next : 0;
                 }
             }
+        if(panel.open && (view.site!=published.site || savePathChanged || view.revision>published.revision))
+            panel.finishBeforeTransition(radii,radiiFile,view);
         view=published;
         changed=true;
     }
@@ -188,10 +306,6 @@ void frame(uintptr_t site){
         lastGroup=selectedGroup;
     }
     const bool newSite=lastSite!=view.site || lastRevision>view.revision;
-    if(!radiiLoaded){
-        radii.defaults=loadRadii();
-        radiiLoaded=true;
-    }
     if(newSite || savePathChanged){
         radiiFile.sync(view.savePath.data(),view,radii,newSite);
         hiddenGroupMask=radii.hiddenGroups;
@@ -269,37 +383,37 @@ void frame(uintptr_t site){
         editingId=editing ? id : 0;
         const bool hadPanel=panel.open;
         const DWORD slot=hadPanel ? panel.padSlot : backSlot;
-        PadInput pad=readPad(slot,XINPUT_GAMEPAD_BACK);
+        const WORD editButton=editPadBinding.load();
+        PadInput pad=readPad(slot,editing?editButton:XINPUT_GAMEPAD_BACK);
         panel.updateGuard(site,pad);
         if(hadPanel && (!editing || newSite || savePathChanged || panelSite!=site ||
                         panel.group!=group || panel.id!=id)){
-            panel.close();
+            panel.finishBeforeTransition(radii,radiiFile,view);
             panelSite=0;
             changed=true;
         }
         const ULONGLONG now=GetTickCount64();
         if(placementMode && !hadPanel && !ImGui::GetIO().WantCaptureKeyboard &&
-           ImGui::IsKeyPressed(ImGuiKey_CapsLock,false)){
-            placementPreviewVisible=!placementPreviewVisible;
-            api->Log(mod,"placement preview %s",placementPreviewVisible?"on":"off");
+           previewPressed){
+            cyclePlacementPreview();
             changed=true;
         }
         const bool backDown=(pad.buttons&XINPUT_GAMEPAD_BACK)!=0;
-        if(backDown && !hadPanel) backSlot=pad.slot;
-        const auto key=space.update(ImGui::IsKeyDown(ImGuiKey_Space),
+        const bool editDown=configuredEditPadDown(pad.buttons,editButton);
+        if((editing?editDown:backDown) && !hadPanel) backSlot=pad.slot;
+        const auto key=space.update(api->KeyHeld(mod,guideBindings[2].setting)!=0,
             editing && !hadPanel && !ImGui::GetIO().WantCaptureKeyboard,site,group,id,now);
         const bool disconnected=backSlot<XUSER_MAX_COUNT && pad.slot==XUSER_MAX_COUNT;
-        const auto button=back.update(backDown,editing && !hadPanel && controllerReady &&
+        const auto button=back.update(editDown,editing && !hadPanel && controllerReady &&
             !disconnected && !ImGui::GetIO().WantCaptureKeyboard,site,group,id,now);
         const auto placementButton=placementBack.update(backDown,
             placementMode && !hadPanel && controllerReady && !disconnected &&
             !ImGui::GetIO().WantCaptureKeyboard,site,group,0,now);
         resolveDeferredGridAction(site,placementMode && !disconnected && !hadPanel,backDown,
                                   placementButton==Gesture::hold,now);
-        if(!backDown) backSlot=XUSER_MAX_COUNT;
+        if(!(editing?editDown:backDown)) backSlot=XUSER_MAX_COUNT;
         if(placementButton==Gesture::hold){
-            placementPreviewVisible=!placementPreviewVisible;
-            api->Log(mod,"placement preview %s",placementPreviewVisible?"on":"off");
+            cyclePlacementPreview();
             changed=true;
         }
         if(key==Gesture::hold || button==Gesture::hold){
@@ -317,24 +431,64 @@ void frame(uintptr_t site){
         if(panel.open){
             changed|=panel.draw(pad,now,radii,radiiFile,view);
         }
+        circleHint=editing?circleHintState(group,id,radii.visible(group,id)):0;
     }
+    static PlacementPlaneFilter terrainPlane{};
+    bool terrainSampled=false;
     nextLabels.clear();
-    if(visible && placementPreviewVisible && selectedGroup<std::size(view.groups) &&
-       !groupHidden(site,selectedGroup) &&
-       placement[selectedGroup].current){
+    const auto previewMode=placementPreviewMode.load();
+    if(visible && previewMode!=PlacementPreviewMode::off && (guideSettings.ruler || guideSettings.previewRings) && selectedGroup<std::size(view.groups) &&
+       !groupHidden(site,selectedGroup) && gradeStickToolActive(site)){
         double playerPosition[3]{};
         const auto& group=view.groups[selectedGroup];
-        if(api->PlayerPos(site,playerPosition)){
-            int outerRadius=0;
-            for(unsigned i=0;i<group.count;++i)
-                outerRadius=std::max(outerRadius,radii.get(selectedGroup,group.rows[i].id)[1]);
-            const auto& focus=placement[selectedGroup];
+        int outerRadius=0;
+        for(unsigned i=0;i<group.count;++i)
+            outerRadius=std::max(outerRadius,radii.get(selectedGroup,group.rows[i].id)[1]);
+        const auto& focus=placement[selectedGroup];
+        const bool hasPosition=api->PlayerPos(site,playerPosition)!=0;
+        if(previewMode==PlacementPreviewMode::segment || previewMode==PlacementPreviewMode::reverse){
+            if(guideSettings.ruler){
+                unsigned editedGroup=8,editedId=0;
+                const bool reverse=previewMode==PlacementPreviewMode::reverse;
+                const auto guideView=measureGuideView(site);
+                if(editor(site,editedGroup,editedId) && editedGroup==selectedGroup){
+                    addNeighbourGuides(nextLabels,group,editedId,
+                                       hasPosition?playerPosition[0]:0.,hasPosition?playerPosition[2]:0.,reverse,guideView);
+                } else {
+                    GhostPlacementSample sample{};
+                    if(readGhostSample(site,selectedGroup,sample)){
+                        const Row ghost{sample.x,sample.z,sample.mark,sample.mark,0,0};
+                        addGhostGuides(nextLabels,group,ghost,
+                                       hasPosition?playerPosition[0]:sample.x,
+                                       hasPosition?playerPosition[2]:sample.z,reverse,guideView);
+                    }
+                }
+            }
+        } else if(focus.current){
+        if(guideSettings.ruler)
+            addPlacementGuides(nextLabels,group,focus.current,outerRadius,focus.previous,2.27);
+        if(hasPosition){
             const auto patternRadii=radii.get(selectedGroup,focus.current);
             addDynamicPlacementGuides(nextLabels,group,focus.current,outerRadius,patternRadii,
                                       focus.previous,
                                       playerPosition[0],playerPosition[2],2.27);
+            double ground=0;
+            if(placementGroundHeight(site,playerPosition[0],playerPosition[2],ground)){
+                const double height=terrainPlane.sample(site,GetTickCount64(),ground);
+                terrainSampled=true;
+                movePlacementPlane(nextLabels,group,focus.current,height);
+                static bool logged=false;
+                if(!logged){
+                    api->Log(mod,"Placement plane: player centre %.3f, terrain %.3f, difference %.3f",
+                             playerPosition[1],ground,playerPosition[1]-ground);
+                    logged=true;
+                }
+            }
+        }
         }
     }
+    if(!terrainSampled) terrainPlane.reset();
+    applyGuideSettings(nextLabels,guideSettings,true);
     publishLabels(nextLabels);
     if(!changed) return;
     next.site=site;
@@ -346,15 +500,8 @@ void frame(uintptr_t site){
         addGroup(next.lines,group,[&](unsigned id){
             return displayedRadii(radii,panel,selectedGroup,id,radii.visible(selectedGroup,id));
         });
-        if(placementPreviewVisible && placement[selectedGroup].current &&
-           !groupHidden(site,selectedGroup)) {
-            int outerRadius=0;
-            for(unsigned i=0;i<group.count;++i)
-                outerRadius=std::max(outerRadius,radii.get(selectedGroup,group.rows[i].id)[1]);
-            const auto& focus=placement[selectedGroup];
-            addPlacementGuides(next.lines,group,focus.current,outerRadius,focus.previous,2.27);
-        }
     }
+    applyGuideSettings(next.lines,guideSettings,false);
     publish(next);
     active=true;
 }

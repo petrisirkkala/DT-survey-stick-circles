@@ -1,7 +1,7 @@
 #pragma once
 
-constexpr int minRadius=10, maxRadius=5000;
-bool validRadius(int value){return value>=minRadius && value<=maxRadius;}
+constexpr int minRadius=0, minActiveRadius=5, maxRadius=5000;
+bool validRadius(int value){return value==0 || (value>=minActiveRadius && value<=maxRadius);}
 
 // Stick IDs are only unique within a group on the current site.
 struct StickRadii {
