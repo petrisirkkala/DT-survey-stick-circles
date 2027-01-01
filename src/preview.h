@@ -31,6 +31,22 @@ struct GhostPlacementSample {
 SRWLOCK ghostSampleLock=SRWLOCK_INIT;
 GhostPlacementSample latestGhost{};
 void* originalGhostValidation=nullptr;
+void* originalGhostPrepare=nullptr;
+uint8_t observeGhostPrepare(uintptr_t site,void* candidate){
+    const auto result=reinterpret_cast<uint8_t(*)(uintptr_t,void*)>(originalGhostPrepare)(site,candidate);
+    if(!result){
+        AcquireSRWLockExclusive(&ghostSampleLock);
+        latestGhost={};
+        ReleaseSRWLockExclusive(&ghostSampleLock);
+    }
+    return result;
+}
+bool readGhostSample(uintptr_t site,unsigned group,GhostPlacementSample& sample){
+    AcquireSRWLockShared(&ghostSampleLock);
+    sample=latestGhost;
+    ReleaseSRWLockShared(&ghostSampleLock);
+    return sample.site==site && sample.group==group && GetTickCount64()-sample.time<150;
+}
 uintptr_t observeGhostPlacement(uintptr_t site,const void* candidate){
     const auto result=reinterpret_cast<uintptr_t(*)(uintptr_t,const void*)>(originalGhostValidation)(site,candidate);
     GhostPlacementSample sample{};
@@ -58,8 +74,26 @@ uintptr_t observeGhostPlacement(uintptr_t site,const void* candidate){
     return result;
 }
 bool installGhostProbe(){
-    return api->HookCall(mod,0x10b5273,0x10af140,reinterpret_cast<void*>(&observeGhostPlacement),
-                         &originalGhostValidation)!=0;
+    const bool ready=api->HookCall(mod,0x10b5273,0x10af140,reinterpret_cast<void*>(&observeGhostPlacement),
+                                   &originalGhostValidation)!=0;
+    if(ready) api->HookCall(mod,0x10b520a,0x10af760,reinterpret_cast<void*>(&observeGhostPrepare),
+                            &originalGhostPrepare);
+    return ready;
+}
+
+// Staging5 camera/aim ray: the native game updates it together with the
+// placement candidate (0xc44ec0). It is more reliable for on-screen text
+// orientation than the walker's centre, which is not the camera position.
+GuideView measureGuideView(uintptr_t site){
+    __try {
+        if(!site || !field<unsigned char>(site,0x132c0)) return {};
+        const double x=field<float>(site,0x13300);
+        const double y=field<float>(site,0x13304);
+        const double z=field<float>(site,0x13308);
+        if(!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
+           std::abs(x*x+y*y+z*z-1.)>.03) return {};
+        return {x,z};
+    } __except(EXCEPTION_EXECUTE_HANDLER){return {};}
 }
 
 // Read the same target as the game's grade-stick height editor.
@@ -407,8 +441,7 @@ void frame(uintptr_t site){
     nextLabels.clear();
     const auto previewMode=placementPreviewMode.load();
     if(visible && previewMode!=PlacementPreviewMode::off && (guideSettings.ruler || guideSettings.previewRings) && selectedGroup<std::size(view.groups) &&
-       !groupHidden(site,selectedGroup) &&
-       placement[selectedGroup].current){
+       !groupHidden(site,selectedGroup) && gradeStickToolActive(site)){
         double playerPosition[3]{};
         const auto& group=view.groups[selectedGroup];
         int outerRadius=0;
@@ -417,11 +450,24 @@ void frame(uintptr_t site){
         const auto& focus=placement[selectedGroup];
         const bool hasPosition=api->PlayerPos(site,playerPosition)!=0;
         if(previewMode==PlacementPreviewMode::segment || previewMode==PlacementPreviewMode::reverse){
-            if(guideSettings.ruler)
-                addNeighbourGuides(nextLabels,group,focus.current,
-                                   hasPosition?playerPosition[0]:0.,hasPosition?playerPosition[2]:0.,
-                                   previewMode==PlacementPreviewMode::reverse);
-        } else {
+            if(guideSettings.ruler){
+                unsigned editedGroup=8,editedId=0;
+                const bool reverse=previewMode==PlacementPreviewMode::reverse;
+                const auto guideView=measureGuideView(site);
+                if(editor(site,editedGroup,editedId) && editedGroup==selectedGroup){
+                    addNeighbourGuides(nextLabels,group,editedId,
+                                       hasPosition?playerPosition[0]:0.,hasPosition?playerPosition[2]:0.,reverse,guideView);
+                } else {
+                    GhostPlacementSample sample{};
+                    if(readGhostSample(site,selectedGroup,sample)){
+                        const Row ghost{sample.x,sample.z,sample.mark,sample.mark,0,0};
+                        addGhostGuides(nextLabels,group,ghost,
+                                       hasPosition?playerPosition[0]:sample.x,
+                                       hasPosition?playerPosition[2]:sample.z,reverse,guideView);
+                    }
+                }
+            }
+        } else if(focus.current){
         if(guideSettings.ruler)
             addPlacementGuides(nextLabels,group,focus.current,outerRadius,focus.previous,2.27);
         if(hasPosition){

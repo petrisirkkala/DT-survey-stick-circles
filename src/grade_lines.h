@@ -165,14 +165,25 @@ inline void movePlacementPlane(std::vector<Line>& lines,const Group& group,unsig
     }
 }
 
-inline void addDistanceNumber(std::vector<Line>& out,const Row& center,double tickX,double tickZ,
-                              double playerX,double playerZ,int metres,double slope=0) {
+struct GuideView {
+    double x=0,z=0;
+    bool valid() const {return std::isfinite(x) && std::isfinite(z) && std::hypot(x,z)>.001;}
+};
+inline double labelFacingSign(GuideView view,double upX,double upZ,double rightX,double rightZ){
+    const double up=view.x*upX+view.z*upZ;
+    if(std::abs(up)>std::hypot(view.x,view.z)*.015) return up>0?1.:-1.;
+    return -view.z*rightX+view.x*rightZ>=0?1.:-1.;
+}
+
+inline void addDistanceText(std::vector<Line>& out,const Row& center,double tickX,double tickZ,
+                            double playerX,double playerZ,const std::string& text,double slope=0,
+                            double scale=1.,bool longitudinal=false,bool facePlayer=false,GuideView view={}) {
     // Lay a rounded vector font flat beside the guide ray. Its baseline is
     // perpendicular to the ray, and the glyphs rise away from the measurement
     // origin so their lower edge always faces back toward it.
-    constexpr double width=.119, height=.168, gap=.0315, space=.063;
-    constexpr double heightOffset=.025, sideOffset=.38;
-    const std::string text=std::to_string(metres)+" m";
+    const double width=.119*scale,height=.168*scale,gap=.0315*scale,space=.063*scale;
+    const double sideOffset=longitudinal?.16+height*.5:.38*scale;
+    constexpr double heightOffset=.025;
     double total=0;
     for(size_t i=0;i<text.size();++i) total+=text[i]==' '?space:width;
     total+=gap*(text.size()-1);
@@ -182,15 +193,24 @@ inline void addDistanceNumber(std::vector<Line>& out,const Row& center,double ti
     else { axisX=1; axisZ=0; }
     const double sideX=-axisZ, sideZ=axisX;
     const double playerSide=(playerX-center.x)*sideX+(playerZ-center.z)*sideZ;
-    const double labelSide=playerSide>1e-4 ? -1.0 : 1.0;
+    const double upX=longitudinal?-sideX:axisX,upZ=longitudinal?-sideZ:axisZ;
+    const double rightX=longitudinal?axisX:sideX,rightZ=longitudinal?axisZ:sideZ;
+    const double cameraSide=view.x*sideX+view.z*sideZ;
+    const double labelSide=longitudinal && view.valid()?(cameraSide>=0?1.:-1.):
+                          longitudinal?1.0:(playerSide>1e-4 ? -1.0 : 1.0);
     const double originX=tickX+sideX*sideOffset*labelSide;
     const double originZ=tickZ+sideZ*sideOffset*labelSide;
     const Colour colour{.35f,.86f,1.f,1.f};
+    const double orientation=view.valid()?labelFacingSign(view,upX,upZ,rightX,rightZ):
+              facePlayer && (playerX-originX)*upX+(playerZ-originZ)*upZ>0 ? -1. : 1.;
     auto point=[&](double u,double v){
-        const double across=u-total*.5;
-        const double glyphAlong=v*height/std::hypot(1.,slope);
-        const double px=originX+sideX*across+axisX*glyphAlong;
-        const double pz=originZ+sideZ*across+axisZ*glyphAlong;
+        const double across=(u-total*.5)*orientation;
+        const double rise=((v-.5)*orientation+(longitudinal?0.:.5))*height;
+        const double along=(longitudinal?across:rise)/std::hypot(1.,slope);
+        // Keep the original basis handedness when rotating by 90 degrees.
+        const double side=longitudinal?-rise:across;
+        const double px=originX+sideX*side+axisX*along;
+        const double pz=originZ+sideZ*side+axisZ*along;
         const double py=center.mark+heightOffset+slope*((px-center.x)*axisX+(pz-center.z)*axisZ);
         return Point{px,py,pz,pz};
     };
@@ -253,6 +273,9 @@ inline void addDistanceNumber(std::vector<Line>& out,const Row& center,double ti
             curve(.5,.72,.4,.28,0,2*std::numbers::pi);
             stroke(.88,.7,.88,0); stroke(.88,0,.3,0);
             break;
+        case '.':
+            stroke(.44,0,.56,0); stroke(.50,0,.50,.07);
+            break;
         case 'm':
             stroke(.08,0,.08,1);
             curve(.33,.79,.25,.21,std::numbers::pi,0);
@@ -266,15 +289,59 @@ inline void addDistanceNumber(std::vector<Line>& out,const Row& center,double ti
     }
 }
 
+inline void addDistanceNumber(std::vector<Line>& out,const Row& center,double tickX,double tickZ,
+                              double playerX,double playerZ,int metres,double slope=0,double scale=1.){
+    addDistanceText(out,center,tickX,tickZ,playerX,playerZ,std::to_string(metres)+" m",slope,scale);
+}
+
+inline std::string formatSegmentLength(double metres){
+    const auto cm=std::llround(metres*100.);
+    const auto decimals=cm%100;
+    return std::to_string(cm/100)+"."+(decimals<10?"0":"")+std::to_string(decimals)+" m";
+}
+
+struct SegmentLabel {
+    Row anchor;
+    double x,z,playerX,playerZ,slope,scale;
+    std::string text;
+    bool total;
+};
+struct LabelBounds {double minX,maxX,minZ,maxZ;};
+inline bool labelOverlaps(const LabelBounds& a,const LabelBounds& b){
+    constexpr double gap=.035;
+    return a.minX<b.maxX+gap && a.maxX+gap>b.minX &&
+           a.minZ<b.maxZ+gap && a.maxZ+gap>b.minZ;
+}
+inline void renderSegmentLabels(std::vector<Line>& out,const std::vector<SegmentLabel>& requests,GuideView view={}){
+    std::vector<LabelBounds> occupied;
+    std::vector<Line> glyphs;
+    // Keep endpoint totals first; omit only conflicting lower-priority labels.
+    for(bool totals:{true,false}){
+        for(const auto& label:requests){
+            if(label.total!=totals) continue;
+            glyphs.clear();
+            addDistanceText(glyphs,label.anchor,label.x,label.z,label.playerX,label.playerZ,
+                            label.text,label.slope,label.scale,label.total,true,view);
+            if(glyphs.empty()) continue;
+            LabelBounds bounds{glyphs[0].start.x,glyphs[0].start.x,glyphs[0].start.z,glyphs[0].start.z};
+            for(const auto& line:glyphs) for(const auto& p:{line.start,line.end}){
+                bounds.minX=std::min(bounds.minX,p.x); bounds.maxX=std::max(bounds.maxX,p.x);
+                bounds.minZ=std::min(bounds.minZ,p.z); bounds.maxZ=std::max(bounds.maxZ,p.z);
+            }
+            if(std::any_of(occupied.begin(),occupied.end(),[&](const LabelBounds& other){
+                return labelOverlaps(bounds,other);
+            })) continue;
+            occupied.push_back(bounds);
+            out.insert(out.end(),glyphs.begin(),glyphs.end());
+        }
+    }
+}
+
 // True 3D distance between two grade marks.
 // Tick spacing is measured along the inclined line rather than in X/Z.
-inline void addSegmentGuide(std::vector<Line>& out,const Group& group,unsigned previousId,unsigned currentId,
-                            double playerX,double playerZ,int tickBudget=40000){
-    if(!previousId || !currentId || previousId==currentId) return;
-    const auto* end=group.rows+group.count;
-    const auto* a=std::find_if(group.rows,end,[previousId](const Row& row){return row.id==previousId;});
-    const auto* b=std::find_if(group.rows,end,[currentId](const Row& row){return row.id==currentId;});
-    if(a==end || b==end) return;
+inline void addSegmentBetweenRows(std::vector<Line>& out,const Row* a,const Row* b,
+                                  double playerX,double playerZ,int tickBudget=40000,
+                                  std::vector<SegmentLabel>* labels=nullptr){
     const double dx=double(b->x)-a->x, dy=double(b->mark)-a->mark, dz=double(b->z)-a->z;
     const double horizontal=std::hypot(dx,dz), length=std::hypot(horizontal,dy);
     if(length<=1e-8 || !std::isfinite(length)) return;
@@ -290,20 +357,75 @@ inline void addSegmentGuide(std::vector<Line>& out,const Group& group,unsigned p
     out.push_back({at(0),at(length),colour,colour});
     // A very long segment still shows the full baseline; bound ticks.
     const int count=int(std::min(double(tickBudget),std::floor(length/spacing+1e-8)));
+    const bool showTotal=labels && horizontal>1e-8 && std::hypot(b->x-playerX,b->z-playerZ)<=labelRange;
     for(int tick=1;tick<=count;++tick){
         const double d=tick*spacing;
         const double half=tick%4==0?.10:.045;
         out.push_back({at(d,-half),at(d,half),colour,colour});
         const Point p=at(d);
-        if(tick%4==0 && horizontal>1e-8 && std::hypot(p.x-playerX,p.z-playerZ)<=labelRange)
-            addDistanceNumber(out,*a,p.x,p.z,playerX,playerZ,tick/4,dy/horizontal);
+        const bool nearEnd=showTotal && std::hypot(p.x-b->x,p.z-b->z)<1.9;
+        if(tick%4==0 && !nearEnd && horizontal>1e-8 && std::hypot(p.x-playerX,p.z-playerZ)<=labelRange){
+            if(labels) labels->push_back({*a,p.x,p.z,playerX,playerZ,dy/horizontal,.75,
+                                         std::to_string(tick/4)+" m",false});
+            else addDistanceNumber(out,*a,p.x,p.z,playerX,playerZ,tick/4,dy/horizontal,.75);
+        }
     }
+    // The total always belongs to the measuring direction's destination.
+    if(showTotal){
+        const double fraction=std::min(.55,1.4/horizontal);
+        const double x=b->x+(a->x-b->x)*fraction;
+        const double z=b->z+(a->z-b->z)*fraction;
+        labels->push_back({*b,x,z,playerX,playerZ,-dy/horizontal,.85,formatSegmentLength(length),true});
+    }
+}
+
+inline void addSegmentGuide(std::vector<Line>& out,const Group& group,unsigned previousId,unsigned currentId,
+                            double playerX,double playerZ,int tickBudget=40000){
+    if(!previousId || !currentId || previousId==currentId) return;
+    const auto* end=group.rows+group.count;
+    const auto* a=std::find_if(group.rows,end,[previousId](const Row& row){return row.id==previousId;});
+    const auto* b=std::find_if(group.rows,end,[currentId](const Row& row){return row.id==currentId;});
+    if(a!=end && b!=end) addSegmentBetweenRows(out,a,b,playerX,playerZ,tickBudget);
+}
+
+inline void addDirectionalGuides(std::vector<Line>& out,const Group& group,const Row* center,
+                                 const std::array<bool,limit>& adjacent,double playerX,double playerZ,
+                                 bool reverse,size_t maxRays=limit,GuideView view={}){
+    struct Ray {unsigned index; double x,z,length;};
+    std::array<Ray,limit> rays{},accepted{};
+    size_t count=0,shown=0;
+    for(unsigned i=0;i<group.count;++i){
+        if(!adjacent[i]) continue;
+        const double dx=double(group.rows[i].x)-center->x;
+        const double dz=double(group.rows[i].z)-center->z;
+        const double horizontal=std::hypot(dx,dz);
+        const double length=std::hypot(horizontal,double(group.rows[i].mark)-center->mark);
+        if(horizontal>1e-8) rays[count++]={i,dx/horizontal,dz/horizontal,length};
+    }
+    std::sort(rays.begin(),rays.begin()+count,[](const Ray& a,const Ray& b){
+        return a.length==b.length?a.index<b.index:a.length<b.length;
+    });
+    const double cosMinAngle=std::cos(std::numbers::pi/12);
+    for(size_t i=0;i<count && shown<maxRays;++i){
+        const auto& ray=rays[i];
+        if(std::any_of(accepted.begin(),accepted.begin()+shown,[&](const Ray& other){
+            return ray.x*other.x+ray.z*other.z>cosMinAngle;
+        })) continue;
+        accepted[shown++]=ray;
+    }
+    const int tickBudget=12000/int(std::max<size_t>(1,shown));
+    std::vector<SegmentLabel> labels;
+    for(size_t i=0;i<shown;++i){
+        const Row* neighbour=&group.rows[accepted[i].index];
+        addSegmentBetweenRows(out,reverse?neighbour:center,reverse?center:neighbour,playerX,playerZ,tickBudget,&labels);
+    }
+    renderSegmentLabels(out,labels,view);
 }
 
 // Measure actual connected edges from the selected stick. For pads the
 // triangles include interior neighbours; deduplicate shared triangle sides.
 inline void addNeighbourGuides(std::vector<Line>& out,const Group& group,unsigned id,
-                               double playerX,double playerZ,bool reverse=false){
+                               double playerX,double playerZ,bool reverse=false,GuideView view={}){
     if(!id || group.count<2 || group.count>limit) return;
     const auto* end=group.rows+group.count;
     const auto* center=std::find_if(group.rows,end,[id](const Row& row){return row.id==id;});
@@ -325,35 +447,36 @@ inline void addNeighbourGuides(std::vector<Line>& out,const Group& group,unsigne
             for(unsigned j=0;j<3;++j) mark(v[j],v[(j+1)%3]);
         }
     }
-    struct Ray {unsigned index; double x,z,length;};
-    std::array<Ray,limit> rays{},accepted{};
-    size_t count=0,shown=0;
-    for(unsigned i=0;i<group.count;++i){
-        if(!adjacent[i]) continue;
-        const double dx=double(group.rows[i].x)-center->x;
-        const double dz=double(group.rows[i].z)-center->z;
-        const double horizontal=std::hypot(dx,dz);
-        const double length=std::hypot(horizontal,double(group.rows[i].mark)-center->mark);
-        if(horizontal>1e-8) rays[count++]={i,dx/horizontal,dz/horizontal,length};
-    }
-    // Nearest actual 3D neighbour wins. Compare the projected directions
-    // because visually crowded guides overlap in the plan view.
-    std::sort(rays.begin(),rays.begin()+count,[](const Ray& a,const Ray& b){
-        return a.length==b.length?a.index<b.index:a.length<b.length;
-    });
-    const double cosMinAngle=std::cos(std::numbers::pi/12);
-    for(size_t i=0;i<count;++i){
-        const auto& ray=rays[i];
-        if(std::any_of(accepted.begin(),accepted.begin()+shown,[&](const Ray& other){
-            return ray.x*other.x+ray.z*other.z>cosMinAngle;
-        })) continue;
-        accepted[shown++]=ray;
-    }
-    const int tickBudget=12000/int(std::max<size_t>(1,shown));
-    for(size_t i=0;i<shown;++i){
-        const unsigned neighbour=group.rows[accepted[i].index].id;
-        addSegmentGuide(out,group,reverse?neighbour:id,reverse?id:neighbour,playerX,playerZ,tickBudget);
-    }
+    addDirectionalGuides(out,group,center,adjacent,playerX,playerZ,reverse,limit,view);
+}
+
+// Candidate positions have no committed topology. For a pad preview, use
+// up to six nearest separated directions. On roads, use the endpoints of
+// the nearest existing edge (or the sole stick); distances are exact,
+// but these preview neighbours are not a claim about future topology.
+inline void addGhostGuides(std::vector<Line>& out,const Group& group,const Row& ghost,
+                           double playerX,double playerZ,bool reverse,GuideView view={}){
+    if(!group.count || group.count>limit) return;
+    std::array<bool,limit> adjacent{};
+    if(group.road && group.count>=2 && group.length){
+        double best=std::numeric_limits<double>::infinity();
+        Edge edge{limit,limit};
+        for(unsigned i=0;i<std::min(group.length,limit);++i){
+            const auto e=group.edges[i];
+            if(e.a>=group.count || e.b>=group.count || e.a==e.b) continue;
+            const auto& a=group.rows[e.a];
+            const auto& b=group.rows[e.b];
+            const double dx=double(b.x)-a.x,dz=double(b.z)-a.z;
+            const double length2=dx*dx+dz*dz;
+            if(length2<=1e-12) continue;
+            const double t=std::clamp(((ghost.x-a.x)*dx+(ghost.z-a.z)*dz)/length2,0.,1.);
+            const double d=std::hypot(ghost.x-a.x-t*dx,ghost.z-a.z-t*dz);
+            if(d<best){best=d; edge=e;}
+        }
+        if(edge.a<limit){adjacent[edge.a]=true; adjacent[edge.b]=true;}
+        else for(unsigned i=0;i<group.count;++i) adjacent[i]=true;
+    } else for(unsigned i=0;i<group.count;++i) adjacent[i]=true;
+    addDirectionalGuides(out,group,&ghost,adjacent,playerX,playerZ,reverse,group.road?2:6,view);
 }
 
 // World-space dash length; distribute the small remainder across gaps

@@ -38,9 +38,15 @@ Cycle the placement preview to choose:
 - **To stick**: reverse each ruler so its zero is at the neighbouring stick.
 
 The two stick-to-stick modes measure along the actual sloping grade segment.
+When no stick is being edited, the live placement ghost becomes the measuring
+point. In Pad mode it measures to up to six nearby sticks in distinct directions;
+in Road mode it uses the nearest road segment's endpoints. These preview
+neighbours are estimates, not a prediction of the final grading network.
 When two neighbouring directions differ by less than 15 degrees, the closer
-stick has priority. The game's own grade lines and manually enabled circles
-are unaffected.
+stick has priority. Exact total distances are labelled to the nearest centimetre
+near the destination end; overlapping text is omitted, prioritising total distances.
+Labels face the camera for readability. The game's own grade lines and manually
+enabled circles are unaffected.
 
 ## Controls
 
