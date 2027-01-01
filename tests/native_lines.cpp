@@ -436,6 +436,39 @@ int main(){
     ghostLines.clear();
     addGhostGuides(ghostLines,ghostGroup,shortGhost,shortGhost.x,shortGhost.z,true);
     assert(ghostLines.size()>3);
+    // Real 3D angle, not its horizontal projection.
+    assert(std::abs(angleDegrees({1,1,0},{1,-1,0})-90)<1e-10);
+    assert(std::abs(angleDegrees({1,2,3},{-1,-2,-3})-180)<1e-6);
+    assert(angleDegrees({0,0,0},{1,0,0})<0);
+    const Row angleCenter{0,0,0,0,0,1};
+    const Row angleA{2,0,0,0,0,2}, angleB{0,2,0,0,0,3}, angleC{-2,0,0,0,0,4};
+    std::vector<Line> angleLines;
+    std::vector<SegmentLabel> angleLabels;
+    addAngleGuide(angleLines,angleCenter,angleA,angleB,0,0,{0,1},angleLabels);
+    assert(angleLines.size()==2 && angleLabels.size()==1 && angleLabels[0].text=="f 90d" && angleLabels[0].secondary=="t 0d");
+    angleLines.clear(); angleLabels.clear();
+    addAngleGuide(angleLines,angleCenter,angleA,angleC,0,0,{0,1},angleLabels);
+    assert(angleLines.size()==4 && angleLabels[0].text=="f 180d");
+    angleLines.clear(); angleLabels.clear();
+    const Row angleD{2,2,0,0,0,5};
+    addAngleGuide(angleLines,angleCenter,angleA,angleD,0,0,{0,1},angleLabels);
+    assert(angleLines.size()==6 && angleLabels[0].text=="f 45d");
+    assert(std::abs(gradeChangeDegrees({1,1,0},{-1,-1,0}))<1e-10);
+    assert(std::abs(gradeChangeDegrees({1,1,0},{-1,1,0})-90)<1e-10);
+    assert(std::abs(gradeChangeDegrees({1,-1,0},{-1,-1,0})+90)<1e-10);
+    angleLines.clear(); angleLabels.clear();
+    const Row uphillA{2,0,2,2,0,6}, uphillB{-2,0,2,2,0,7};
+    addAngleGuide(angleLines,angleCenter,uphillA,uphillB,0,0,{0,1},angleLabels);
+    assert(angleLines.size()==4 && angleLabels[0].text=="f 180d" && angleLabels[0].secondary=="t +90d");
+    assert(std::abs(angleLines.front().start.y-.57)<1e-10);
+    assert(std::abs(angleLines.back().end.y-.57)<1e-10 && std::abs(angleLines.back().end.x+.55)<1e-10);
+    angleLines.clear(); angleLabels.clear();
+    const Row downhillB{0,2,-1,-1,0,8};
+    addAngleGuide(angleLines,angleCenter,uphillA,downhillB,0,0,{0,1},angleLabels);
+    assert(angleLines.size()==2);
+    assert(std::abs(angleLines.front().start.y-.57)<1e-10);
+    assert(std::abs(angleLines.back().end.y-(-.255))<1e-10);
+    assert(std::abs(angleLines.front().end.y-angleLines.back().start.y)<1e-10);
     PlacementPlaneFilter heightFilter;
     assert(heightFilter.sample(1,1000,10)==10);
     const double smoother=heightFilter.sample(1,1100,11);
@@ -544,6 +577,15 @@ int main(){
     }
     for(size_t i=0;i<rulerOnly.size();++i)
         assert(!std::memcmp(&outlined[darkCount+i],&rulerOnly[i],sizeof(Line)));
+    std::vector<Line> fineGlyphs;
+    addDistanceText(fineGlyphs,angleCenter,1,0,0,0,"4.00 m",0,.425,true,true);
+    assert(!fineGlyphs.empty() && fineGlyphs.front().from.a==smallGlyphStrokeTag);
+    const auto sourceGlyph=fineGlyphs.front();
+    applyGuideSettings(fineGlyphs,defaults,true);
+    assert(std::abs(std::hypot(fineGlyphs[0].start.x-sourceGlyph.start.x,
+                               fineGlyphs[0].start.z-sourceGlyph.start.z)-.009)<1e-10);
+    assert(std::abs(fineGlyphs[0].start.y-sourceGlyph.start.y+.004)<1e-10);
+    assert(fineGlyphs.back().from.a==1.f);
     auto permanent=ready.lines;
     applyGuideSettings(permanent,customSettings,false);
     assert(permanent.size()==ready.lines.size());

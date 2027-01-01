@@ -175,14 +175,16 @@ inline double labelFacingSign(GuideView view,double upX,double upZ,double rightX
     return -view.z*rightX+view.x*rightZ>=0?1.:-1.;
 }
 
+// Temporary style tag in the mod-only source colour, consumed before rendering.
+constexpr float smallGlyphStrokeTag=.5f;
 inline void addDistanceText(std::vector<Line>& out,const Row& center,double tickX,double tickZ,
                             double playerX,double playerZ,const std::string& text,double slope=0,
-                            double scale=1.,bool longitudinal=false,bool facePlayer=false,GuideView view={}) {
+                            double scale=1.,bool longitudinal=false,bool facePlayer=false,GuideView view={},bool centered=false) {
     // Lay a rounded vector font flat beside the guide ray. Its baseline is
     // perpendicular to the ray, and the glyphs rise away from the measurement
     // origin so their lower edge always faces back toward it.
     const double width=.119*scale,height=.168*scale,gap=.0315*scale,space=.063*scale;
-    const double sideOffset=longitudinal?.16+height*.5:.38*scale;
+    const double sideOffset=centered?0.:(longitudinal?.16+height*.5:.38*scale);
     constexpr double heightOffset=.025;
     double total=0;
     for(size_t i=0;i<text.size();++i) total+=text[i]==' '?space:width;
@@ -200,7 +202,7 @@ inline void addDistanceText(std::vector<Line>& out,const Row& center,double tick
                           longitudinal?1.0:(playerSide>1e-4 ? -1.0 : 1.0);
     const double originX=tickX+sideX*sideOffset*labelSide;
     const double originZ=tickZ+sideZ*sideOffset*labelSide;
-    const Colour colour{.35f,.86f,1.f,1.f};
+    const Colour colour{.35f,.86f,1.f,scale<.7?smallGlyphStrokeTag:1.f};
     const double orientation=view.valid()?labelFacingSign(view,upX,upZ,rightX,rightZ):
               facePlayer && (playerX-originX)*upX+(playerZ-originZ)*upZ>0 ? -1. : 1.;
     auto point=[&](double u,double v){
@@ -276,6 +278,19 @@ inline void addDistanceText(std::vector<Line>& out,const Row& center,double tick
         case '.':
             stroke(.44,0,.56,0); stroke(.50,0,.50,.07);
             break;
+        case 'f': // phi
+            curve(.5,.46,.39,.33,0,2*std::numbers::pi);
+            stroke(.5,-.05,.5,1.); break;
+        case 't': // theta
+            curve(.5,.5,.38,.5,0,2*std::numbers::pi);
+            stroke(.15,.5,.85,.5); break;
+        case '+':
+            stroke(.2,.48,.8,.48); stroke(.5,.22,.5,.74); break;
+        case '-':
+            stroke(.2,.48,.8,.48); break;
+        case 'd':
+            curve(.48,.82,.22,.17,0,2*std::numbers::pi);
+            break;
         case 'm':
             stroke(.08,0,.08,1);
             curve(.33,.79,.25,.21,std::numbers::pi,0);
@@ -305,6 +320,8 @@ struct SegmentLabel {
     double x,z,playerX,playerZ,slope,scale;
     std::string text;
     bool total;
+    bool angle=false;
+    std::string secondary{};
 };
 struct LabelBounds {double minX,maxX,minZ,maxZ;};
 inline bool labelOverlaps(const LabelBounds& a,const LabelBounds& b){
@@ -315,13 +332,21 @@ inline bool labelOverlaps(const LabelBounds& a,const LabelBounds& b){
 inline void renderSegmentLabels(std::vector<Line>& out,const std::vector<SegmentLabel>& requests,GuideView view={}){
     std::vector<LabelBounds> occupied;
     std::vector<Line> glyphs;
-    // Keep endpoint totals first; omit only conflicting lower-priority labels.
-    for(bool totals:{true,false}){
+    // Keep angle pairs first, then endpoint totals and ordinary metre labels.
+    for(int priority:{0,1,2}){
         for(const auto& label:requests){
-            if(label.total!=totals) continue;
+            if((label.angle?0:label.total?1:2)!=priority) continue;
             glyphs.clear();
             addDistanceText(glyphs,label.anchor,label.x,label.z,label.playerX,label.playerZ,
-                            label.text,label.slope,label.scale,label.total,true,view);
+                            label.text,label.slope,label.scale,label.total||label.angle,true,view,label.angle);
+            if(label.angle && !label.secondary.empty()){
+                const double n=view.valid()?std::hypot(view.x,view.z):1.;
+                const double dx=view.valid()?view.x/n:0., dz=view.valid()?view.z/n:1.;
+                Row second=label.anchor;
+                second.x-=float(dx*.1725); second.z-=float(dz*.1725);
+                addDistanceText(glyphs,second,label.x-dx*.1725,label.z-dz*.1725,label.playerX,label.playerZ,
+                                label.secondary,0,label.scale,true,true,view,true);
+            }
             if(glyphs.empty()) continue;
             LabelBounds bounds{glyphs[0].start.x,glyphs[0].start.x,glyphs[0].start.z,glyphs[0].start.z};
             for(const auto& line:glyphs) for(const auto& p:{line.start,line.end}){
@@ -375,7 +400,7 @@ inline void addSegmentBetweenRows(std::vector<Line>& out,const Row* a,const Row*
         const double fraction=std::min(.55,1.4/horizontal);
         const double x=b->x+(a->x-b->x)*fraction;
         const double z=b->z+(a->z-b->z)*fraction;
-        labels->push_back({*b,x,z,playerX,playerZ,-dy/horizontal,.85,formatSegmentLength(length),true});
+        labels->push_back({*b,x,z,playerX,playerZ,-dy/horizontal,.6375,formatSegmentLength(length),true});
     }
 }
 
@@ -386,6 +411,88 @@ inline void addSegmentGuide(std::vector<Line>& out,const Group& group,unsigned p
     const auto* a=std::find_if(group.rows,end,[previousId](const Row& row){return row.id==previousId;});
     const auto* b=std::find_if(group.rows,end,[currentId](const Row& row){return row.id==currentId;});
     if(a!=end && b!=end) addSegmentBetweenRows(out,a,b,playerX,playerZ,tickBudget);
+}
+
+struct AngleVector {
+    double x,y,z;
+    AngleVector operator+(AngleVector b) const {return {x+b.x,y+b.y,z+b.z};}
+    AngleVector operator-(AngleVector b) const {return {x-b.x,y-b.y,z-b.z};}
+    AngleVector operator*(double s) const {return {x*s,y*s,z*s};}
+    double dot(AngleVector b) const {return x*b.x+y*b.y+z*b.z;}
+    double length() const {return std::hypot(std::hypot(x,y),z);}
+};
+inline double angleDegrees(AngleVector a,AngleVector b){
+    const double lengths=a.length()*b.length();
+    if(!(lengths>1e-12) || !std::isfinite(lengths)) return -1;
+    return std::acos(std::clamp(a.dot(b)/lengths,-1.,1.))*180./std::numbers::pi;
+}
+inline double gradeChangeDegrees(AngleVector a,AngleVector b){
+    // Outward ray inclinations add: positive is a valley, negative a crest,
+    // zero is a constant longitudinal grade even when the path turns.
+    return (std::atan2(a.y,std::hypot(a.x,a.z))+std::atan2(b.y,std::hypot(b.x,b.z)))
+           *180./std::numbers::pi;
+}
+inline std::string formatAngle(double deg){
+    return std::to_string(std::llround(std::abs(deg)))+"d";
+}
+inline void addAngleGuide(std::vector<Line>& out,const Row& center,const Row& a,const Row& b,
+                          double playerX,double playerZ,GuideView view,std::vector<SegmentLabel>& labels){
+    const AngleVector av{double(a.x)-center.x,double(a.mark)-center.mark,double(a.z)-center.z};
+    const AngleVector bv{double(b.x)-center.x,double(b.mark)-center.mark,double(b.z)-center.z};
+    const AngleVector ah{av.x,0,av.z}, bh{bv.x,0,bv.z};
+    const double deg=angleDegrees(ah,bh);
+    const double grade=gradeChangeDegrees(av,bv);
+    if(deg<1. || std::hypot(center.x-playerX,center.z-playerZ)>6.) return;
+    const auto u=ah*(1./ah.length()), v=bh*(1./bh.length());
+    const double r=std::min(.55,.35*std::min(ah.length(),bh.length()));
+    if(r<.06) return;
+    const AngleVector origin{center.x,center.mark+.02,center.z};
+    constexpr Colour colour{.35f,.86f,1.f,1.f};
+    auto p=[](AngleVector v){return Point{v.x,v.y,v.z,v.z};};
+    auto stroke=[&](AngleVector a,AngleVector b){out.push_back({p(origin+a),p(origin+b),colour,colour});};
+    auto perp=v-u*u.dot(v);
+    const bool straight=deg>=179.;
+    if(straight || perp.length()<1e-8){
+        // A straight line has no unique arc plane. Use a horizontal normal
+        // facing the camera, with a deterministic fallback.
+        perp={-u.z,0,u.x};
+        if(perp.length()<1e-8) perp={1,0,0};
+        if(view.valid() && perp.x*view.x+perp.z*view.z<0) perp=perp*(-1.);
+    }
+    perp=perp*(1./perp.length());
+    // The azimuth determines the symbol, but interpolate its height between
+    // the actual ruler endpoints. This is a visual connector, not a 3D protractor.
+    const double heightA=r*av.y/ah.length(), heightB=r*bv.y/bh.length();
+    auto drape=[&](AngleVector point,double t){
+        point.y=heightA+(heightB-heightA)*t;
+        return point;
+    };
+    AngleVector mid;
+    if(straight){
+        stroke(drape(u*r,0),drape((u+perp)*r,.25));
+        stroke(drape((u+perp)*r,.25),drape(perp*r,.5));
+        stroke(drape(perp*r,.5),drape((v+perp)*r,.75));
+        stroke(drape((v+perp)*r,.75),drape(v*r,1));
+        mid=perp;
+    } else if(std::abs(deg-90.)<=1.){
+        stroke(drape(u*r,0),drape((u+v)*r,.5));
+        stroke(drape((u+v)*r,.5),drape(v*r,1));
+        mid=(u+v)*(1./(u+v).length());
+    } else {
+        const double theta=deg*std::numbers::pi/180.;
+        const int steps=std::max(3,int(std::ceil(deg/7.5-1e-10)));
+        auto at=[&](double t){return drape((u*std::cos(t)+perp*std::sin(t))*r,t/theta);};
+        for(int i=1;i<=steps;++i) stroke(at(theta*(i-1)/steps),at(theta*i/steps));
+        mid=u*std::cos(theta*.5)+perp*std::sin(theta*.5);
+    }
+    const auto textPos=origin+mid*(r*(straight?1.45:std::abs(deg-90.)<=1.?1.8:1.55)+.27);
+    // Labels remain horizontal for readability. The second value
+    // is the signed change of longitudinal inclination, not another azimuth.
+    const double ax=view.valid()?-view.z:1., az=view.valid()?view.x:0.;
+    const Row labelOrigin{float(textPos.x-ax),float(textPos.z-az),float(textPos.y-.025),0,0,0};
+    const std::string text="f "+formatAngle(deg);
+    const std::string slope="t "+std::string(grade<=-.5?"-":grade>=.5?"+":"")+formatAngle(grade);
+    labels.push_back({labelOrigin,textPos.x,textPos.z,playerX,playerZ,0,.6,text,false,true,slope});
 }
 
 inline void addDirectionalGuides(std::vector<Line>& out,const Group& group,const Row* center,
@@ -418,6 +525,21 @@ inline void addDirectionalGuides(std::vector<Line>& out,const Group& group,const
     for(size_t i=0;i<shown;++i){
         const Row* neighbour=&group.rows[accepted[i].index];
         addSegmentBetweenRows(out,reverse?neighbour:center,reverse?center:neighbour,playerX,playerZ,tickBudget,&labels);
+    }
+    // Only neighbouring azimuth sectors, not every pair of rays. Two
+    // rays have one minor angle; for a fan skip the outside reflex sector.
+    if(shown>=2 && std::hypot(center->x-playerX,center->z-playerZ)<=6.){
+        std::sort(accepted.begin(),accepted.begin()+shown,[](const Ray& a,const Ray& b){
+            return std::atan2(a.z,a.x)<std::atan2(b.z,b.x);
+        });
+        const size_t sectors=shown==2?1:shown;
+        for(size_t i=0;i<sectors;++i){
+            const auto& a=accepted[i]; const auto& b=accepted[(i+1)%shown];
+            double gap=std::atan2(b.z,b.x)-std::atan2(a.z,a.x);
+            if(gap<0) gap+=2*std::numbers::pi;
+            if(shown>2 && gap>std::numbers::pi+1e-8) continue;
+            addAngleGuide(out,*center,group.rows[a.index],group.rows[b.index],playerX,playerZ,view,labels);
+        }
     }
     renderSegmentLabels(out,labels,view);
 }

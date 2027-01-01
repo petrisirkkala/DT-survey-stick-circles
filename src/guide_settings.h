@@ -82,10 +82,11 @@ void applyGuideSettings(std::vector<Line>& lines,const GuideSettings& settings,b
             const double dx=line.end.x-line.start.x, dz=line.end.z-line.start.z;
             const double length=std::hypot(dx,dz);
             if(length<1e-8) continue;
+            const bool fineGlyph=line.from.a==smallGlyphStrokeTag;
             constexpr double offset=.009;
             for(double sign:{-1.,1.}){
                 const double x=-dz/length*offset*sign,z=dx/length*offset*sign;
-                auto shift=[&](Point p){p.x+=x; p.z+=z; p.pad=p.z; return p;};
+                auto shift=[&](Point p){p.x+=x; p.z+=z; if(fineGlyph) p.y-=.004; p.pad=p.z; return p;};
                 const Colour dark{.025f,.025f,.025f,settings.opacity/100.f};
                 lines.push_back({shift(line.start),shift(line.end),dark,dark});
             }

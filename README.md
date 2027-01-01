@@ -44,9 +44,20 @@ in Road mode it uses the nearest road segment's endpoints. These preview
 neighbours are estimates, not a prediction of the final grading network.
 When two neighbouring directions differ by less than 15 degrees, the closer
 stick has priority. Exact total distances are labelled to the nearest centimetre
-near the destination end; overlapping text is omitted, prioritising total distances.
-Labels face the camera for readability. The game's own grade lines and manually
-enabled circles are unaffected.
+near the destination end. Overlapping text is omitted, prioritising angles
+and then exact total distances. Labels face the camera for readability.
+The game's own grade lines and manually enabled circles are unaffected.
+
+### Turn and grade-change angles
+
+Adjacent measurement rays show a horizontal angle (phi) and signed grade
+change (theta), rounded to whole degrees. A positive grade change indicates
+a valley, a negative change a crest; zero means the longitudinal grade
+continues unchanged. A square marker appears within one degree of a
+horizontal right angle, and a double marker near 180 degrees. The marker
+connects the sloping rulers visually; it is not a 3D angle protractor.
+
+![Edit mode showing a 90 degree corner and a second 41 degree angle, with separate horizontal and grade-change readings](docs/angle-guides-edit.png)
 
 ## Controls
 
