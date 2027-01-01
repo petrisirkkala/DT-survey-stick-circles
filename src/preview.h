@@ -19,6 +19,49 @@ bool placementGroundHeight(uintptr_t site,double x,double z,double& height){
     } __except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
 
+// Staging5: the ghost renderer and placement action both call 0x10af760
+// to prepare a 28-byte candidate, then 0x10af140 to validate it. Observe
+// only the renderer's validation call; never modify its result or the site.
+struct GhostPlacementSample {
+    uintptr_t site=0;
+    ULONGLONG time=0;
+    unsigned group=8;
+    float x=0,z=0,mark=0;
+};
+SRWLOCK ghostSampleLock=SRWLOCK_INIT;
+GhostPlacementSample latestGhost{};
+void* originalGhostValidation=nullptr;
+uintptr_t observeGhostPlacement(uintptr_t site,const void* candidate){
+    const auto result=reinterpret_cast<uintptr_t(*)(uintptr_t,const void*)>(originalGhostValidation)(site,candidate);
+    GhostPlacementSample sample{};
+    if(!result && site && candidate){
+        __try {
+            const auto p=reinterpret_cast<uintptr_t>(candidate);
+            sample={site,GetTickCount64(),field<unsigned char>(p,0),
+                    field<float>(p,0x10),field<float>(p,0x14),field<float>(p,0x18)};
+            if(sample.group>=8 || !std::isfinite(sample.x) || !std::isfinite(sample.z) ||
+               !std::isfinite(sample.mark) || std::abs(sample.x)>100000 ||
+               std::abs(sample.z)>100000 || std::abs(sample.mark)>100000) sample={};
+        } __except(EXCEPTION_EXECUTE_HANDLER){sample={};}
+    }
+    AcquireSRWLockExclusive(&ghostSampleLock);
+    latestGhost=sample;
+    ReleaseSRWLockExclusive(&ghostSampleLock);
+    static GhostPlacementSample lastLogged{};
+    if(sample.site && (sample.site!=lastLogged.site || sample.time-lastLogged.time>=1000) &&
+       (sample.site!=lastLogged.site || sample.group!=lastLogged.group ||
+        std::hypot(double(sample.x)-lastLogged.x,double(sample.z)-lastLogged.z)>.05 ||
+        std::abs(sample.mark-lastLogged.mark)>.05)){
+        api->Log(mod,"Ghost candidate group=%u x=%.3f z=%.3f mark=%.3f",sample.group,sample.x,sample.z,sample.mark);
+        lastLogged=sample;
+    }
+    return result;
+}
+bool installGhostProbe(){
+    return api->HookCall(mod,0x10b5273,0x10af140,reinterpret_cast<void*>(&observeGhostPlacement),
+                         &originalGhostValidation)!=0;
+}
+
 // Read the same target as the game's grade-stick height editor.
 bool editor(uintptr_t site,unsigned& group,unsigned& id){
     __try {

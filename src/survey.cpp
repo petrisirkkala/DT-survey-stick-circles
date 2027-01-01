@@ -175,6 +175,8 @@ BOOL WINAPI DllMain(HINSTANCE,DWORD reason,LPVOID) {
                 controllerReady=installController();
                 editToggleReady=controllerReady && installEditToggle();
                 const bool controlHints=installControlHints();
+                const bool ghostProbe=installGhostProbe();
+                api->Log(mod,"Ghost candidate probe %s",ghostProbe?"enabled":"unavailable");
                 const bool saveCleanup=installSaveCleanup();
                 visibilityHooks=installGroupVisibility();
                 mapPreviewReady=visibilityHooks && installMapPreview();
