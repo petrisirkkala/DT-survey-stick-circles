@@ -59,6 +59,8 @@ connects the sloping rulers visually; it is not a 3D angle protractor.
 
 ![Edit mode showing a 90 degree corner and a second 41 degree angle, with separate horizontal and grade-change readings](docs/angle-guides-edit.png)
 
+![Live ghost stick placement on a pad, with multiple distance rulers, turn angles, and grade-change readings](docs/ghost-angle-guides.png)
+
 ## Controls
 
 | While you are… | Action | Keyboard | Xbox |
