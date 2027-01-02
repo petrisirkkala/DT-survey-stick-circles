@@ -1,4 +1,4 @@
-# Survey Stick Circles 0.8.1
+# Survey Stick Circles 0.9.0
 
 Use the cyan ruler to space grade sticks along a road, turn a square corner
 or lay out a pad. Adjustable orange and yellow rings help you repeat a gap
@@ -164,7 +164,7 @@ integration is tied to this game build and uses Community Loader 4.0.12.
    In Steam, **Manage → Browse local files** opens the game folder. Check
    that `mods/stick_circles/` contains `mod.toml` and `stick_circles.dll`.
 3. Start the game. Check for **Survey Stick Circles** in **Loader Mods**, or
-   look for `0.8.1 ready` in `mods/modloader.log`.
+   look for `0.9.0 ready` in `mods/modloader.log`.
 
 To update the mod, close the game before replacing its files. The loader
 keeps the previous DLL loaded until the game exits.
@@ -190,7 +190,7 @@ manually from **Actions**. Download the `survey-stick-circles-windows-x64`
 artifact and extract it to get the installable ZIP.
 
 Push a tag that matches the version in `stick_circles/mod.toml`, such as
-`v0.8.1`, to attach that build's ZIP to a draft GitHub Release. Review the
+`v0.9.0`, to attach that build's ZIP to a draft GitHub Release. Review the
 draft in **Releases** and publish it when ready.
 
 `ML_TICK` copies the validated survey. `ML_FRAME` reads the editor selection
