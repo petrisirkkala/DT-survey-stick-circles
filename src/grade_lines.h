@@ -92,7 +92,7 @@ inline void addPlacementGuides(std::vector<Line>& out,const Group& group,unsigne
     const auto* previous=previousId && previousId!=id
         ? std::find_if(group.rows,end,[previousId](const Row& row){return row.id==previousId;})
         : end;
-    // The first stick has no previous direction, so align its 0° ray with
+    // The first stick has no previous direction, so align its 0Â° ray with
     // world north (negative Z). This also gives its other rays E, S, and W.
     double dx=0, dz=-1;
     if(previous!=end){
@@ -741,28 +741,12 @@ inline void addDynamicPlacementGuides(std::vector<Line>& out,const Group& group,
     });
 }
 
-// Use the two rays of each incident triangle. Their short arcs tile the
-// interior angle even at a concave boundary or an interior pad vertex.
+// A saved stick's distance guides are complete circles, regardless of
+// the grading mesh or whether the stick is a Road/Pad boundary vertex.
 template<class RadiiForStick>
 void addGroup(std::vector<Line>& out,const Group& group,RadiiForStick radiiForStick) {
-    std::optional<Radii> radii[limit]{};
-    for(unsigned i=0;i<group.count;i++) {
-        radii[i]=radiiForStick(group.rows[i].id);
-        if(radii[i] && (group.road || group.count<=2))
-            addArc(out,group.rows[i],0,turn,*radii[i]);
-    }
-    if(group.road || group.count<=2) return;
-    for(unsigned i=0;i<group.length;i++) {
-        const auto& v=group.mesh[i].vertex;
-        for(unsigned j=0;j<3;j++) {
-            if(!radii[v[j]]) continue;
-            const auto& a=group.rows[v[j]];
-            const auto& b=group.rows[v[(j+1)%3]];
-            const auto& c=group.rows[v[(j+2)%3]];
-            double start=std::atan2(double(b.z)-a.z,double(b.x)-a.x);
-            double end=std::atan2(double(c.z)-a.z,double(c.x)-a.x);
-            addArc(out,a,start,std::remainder(end-start,turn),*radii[v[j]]);
-        }
-    }
+    for(unsigned i=0;i<group.count;i++)
+        if(const auto radii=radiiForStick(group.rows[i].id))
+            addArc(out,group.rows[i],0,turn,*radii);
 }
 }

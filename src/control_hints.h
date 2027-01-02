@@ -56,30 +56,33 @@ ControlRows* gradeControlsWithHints(ControlRows* rows,uintptr_t site,uint8_t inp
                 addBindingHint(rows,"Adjust radii (hold)",2);
             } else if(placement){
                 switch(placementPreviewMode.load()){
-                    case PlacementPreviewMode::off: addBindingHint(rows,"Stick preview: off",1); break;
-                    case PlacementPreviewMode::crosshair: addBindingHint(rows,"Stick preview: crosshair",1); break;
-                    case PlacementPreviewMode::segment: addBindingHint(rows,"Stick preview: from stick",1); break;
-                    case PlacementPreviewMode::reverse: addBindingHint(rows,"Stick preview: to stick",1); break;
+                    case PlacementPreviewMode::off: addBindingHint(rows,"Stick preview: off (hold)",1); break;
+                    case PlacementPreviewMode::crosshair: addBindingHint(rows,"Stick preview: crosshair (hold)",1); break;
+                    case PlacementPreviewMode::segment: addBindingHint(rows,"Stick preview: from stick (hold)",1); break;
+                    case PlacementPreviewMode::reverse: addBindingHint(rows,"Stick preview: to stick (hold)",1); break;
                 }
             }
         } else if(controllerReady){
+            auto padHint=[&](const char* label,WORD button,const char* suffix){
+                if(!button) return;
+                ControlKey hint{};
+                hint.data=hint.inlineData;
+                std::snprintf(hint.inlineData,sizeof hint.inlineData,"%s%s",editPadName(button),suffix);
+                hint.length=std::strlen(hint.inlineData);
+                if(hint.length) reinterpret_cast<AppendControlRow>(api->game+appendControlRow)(rows,label,std::strlen(label),&hint);
+            };
             if(editing){
-                if(editPadBinding==XINPUT_GAMEPAD_BACK){
-                    if(shown) addControlHint(rows,"Hide circles","Back (tap)");
-                    else addControlHint(rows,"Show circles","Back (tap)");
-                    addControlHint(rows,"Adjust radii","Back (hold)");
-                } else {
-                    if(shown) addControlHint(rows,"Hide circles","A (tap)");
-                    else addControlHint(rows,"Show circles","A (tap)");
-                    addControlHint(rows,"Adjust radii","A (hold)");
-                }
+                padHint(shown?"Hide circles":"Show circles",editPadBinding," (tap)");
+                padHint("Adjust radii",editPadBinding," (hold)");
             } else if(placement){
+                const char* label="Stick preview: off";
                 switch(placementPreviewMode.load()){
-                    case PlacementPreviewMode::off: addControlHint(rows,"Stick preview: off","Back (hold)"); break;
-                    case PlacementPreviewMode::crosshair: addControlHint(rows,"Stick preview: crosshair","Back (hold)"); break;
-                    case PlacementPreviewMode::segment: addControlHint(rows,"Stick preview: from stick","Back (hold)"); break;
-                    case PlacementPreviewMode::reverse: addControlHint(rows,"Stick preview: to stick","Back (hold)"); break;
+                    case PlacementPreviewMode::off: break;
+                    case PlacementPreviewMode::crosshair: label="Stick preview: crosshair"; break;
+                    case PlacementPreviewMode::segment: label="Stick preview: from stick"; break;
+                    case PlacementPreviewMode::reverse: label="Stick preview: to stick"; break;
                 }
+                padHint(label,previewPadBinding," (hold)");
             }
         }
     } __except(EXCEPTION_EXECUTE_HANDLER) {

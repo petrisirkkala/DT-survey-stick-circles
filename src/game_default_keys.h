@@ -1,0 +1,62 @@
+#pragma once
+// Observed defaults in d92831bb5c11; see docs/staging5-default-controls.tsv.
+// This is an advisory reference, not the player's current remapped controls.
+struct GameDefaultKey {const char* chip; const char* actions;};
+constexpr GameDefaultKey stagingGameDefaultKeys[]{
+    {"1","Travel: Speed range 1; On foot: No tool; +1 more"},
+    {"2","Travel: Speed range 2; On foot: Tow chain"},
+    {"3","Travel: Speed range 3; On foot: Drill"},
+    {"4","Travel: Speed range 4; On foot: Dynamite"},
+    {"5","Travel: Speed range 5; On foot: Grade sticks"},
+    {"6","Travel: Speed range 6; On foot: Spray can"},
+    {"7","Travel: Speed range 7; On foot: Track flags"},
+    {"8","Travel: Speed range 8; On foot: Camera"},
+    {"9","Travel: Speed range 9"},
+    {"Up","Camera: Look around (on foot); Travel: Lean (bike and snowmobile); +5 more"},
+    {"Down","Camera: Look around (on foot); Travel: Lean (bike and snowmobile); +5 more"},
+    {"Left","Camera: Look around (on foot); Travel: Lean sideways (dirt bike); +5 more"},
+    {"Right","Camera: Look around (on foot); Travel: Lean sideways (dirt bike); +5 more"},
+    {"Shift+Up","Camera: Look around (trucks, bike, snowmobile, loaders, dozer)"},
+    {"Shift+Down","Camera: Look around (trucks, bike, snowmobile, loaders, dozer)"},
+    {"Shift+Left","Camera: Look around (trucks, bike, snowmobile, loaders, dozer)"},
+    {"Shift+Right","Camera: Look around (trucks, bike, snowmobile, loaders, dozer)"},
+    {"C","Camera: Change view"},
+    {"V","Camera: Look behind"},
+    {"W","Travel: Drive (trucks, bandvagn, loaders, bike and snowmobile); Travel: Throttle (dozer); +2 more"},
+    {"S","Travel: Drive (trucks, bandvagn, loaders, bike and snowmobile); Travel: Throttle (dozer); +2 more"},
+    {"A","Travel: Steer (wheeled machines); Travel: Steer (dozer); +2 more"},
+    {"D","Travel: Steer (wheeled machines); Travel: Steer (dozer); +2 more"},
+    {"Space","Travel: Brake / handbrake; Grade hold: Hold grade while held (excavator); +1 more"},
+    {"I","Hydraulics: Arm (hauler / hooklift); Hydraulics: Boom (excavator)"},
+    {"K","Hydraulics: Arm (hauler / hooklift); Hydraulics: Boom (excavator)"},
+    {"J","Hydraulics: Slide (hooklift); Hydraulics: Bucket (excavator)"},
+    {"L","Hydraulics: Slide (hooklift); Hydraulics: Bucket (excavator)"},
+    {"E","Hydraulics: Attachment lever (loaders / truck); Hydraulics: Blade angle (dozer); +1 more"},
+    {"Q","Hydraulics: Attachment lever (loaders / truck); Hydraulics: Blade angle (dozer); +2 more"},
+    {"X","Hydraulics: Winch (truck); Hydraulics: Blade pitch (dozer); +1 more"},
+    {"Z","Hydraulics: Winch (truck); Hydraulics: Blade pitch (dozer); +1 more"},
+    {"O","Hydraulics: Thumb (excavator); Hydraulics: Tiltrotator tilt (excavator)"},
+    {"U","Hydraulics: Thumb (excavator); Hydraulics: Tiltrotator tilt (excavator); +1 more"},
+    {"Alt+O","Hydraulics: Gripper (excavator)"},
+    {"Alt+U","Hydraulics: Gripper (excavator)"},
+    {"T","Switches: Hitch (loaders, hauler, truck, bandvagn, compactor); Switches: Hitch (dozer); +1 more"},
+    {"R","Switches: Switch attachment (loaders / excavator)"},
+    {"B","Switches: Warning light"},
+    {"M","Switches: Horn (wheeled machines); Switches: Horn (dozer / excavator)"},
+    {"Y","Switches: Attachment lock"},
+    {"N","Switches: Tailgate lock (hooklift); Switches: Float (loaders); +3 more"},
+    {"H","Switches: Lift axle (hooklift); Grade hold: Tilt lock; +1 more"},
+    {"Bksp","Switches: Respawn (every seat); On foot: Respawn"},
+    {"Tab","Grade hold: Grade group; On foot: Swap tool"},
+    {"Enter","Menus: Action wheel pick (fixed); Menus: Prompt confirm (fixed)"},
+    {"F1","Menus: Expand or minimize controls"},
+    {"G","Menus: Grade grid"},
+    {"F8","Menus: Debug dump"},
+    {"F9","Menus: Record take"},
+    {"F","On foot: Use; Photo mode: Freeze (fixed)"},
+};
+inline const char* stagingDefaultUse(std::string_view chip){
+    for(const auto& item:stagingGameDefaultKeys)
+        if(chip==item.chip) return item.actions;
+    return nullptr;
+}

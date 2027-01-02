@@ -29,7 +29,7 @@ of you, on the far side of the line. The crosshair follows the ground
 height beneath the player with a short, frame-rate-independent smoothing
 period. Its distances remain horizontal.
 
-Cycle the placement preview to choose:
+The default preview is **To stick**. Cycle the placement preview to choose:
 
 - **Off**: hide temporary guides.
 - **Crosshair**: horizontal ruler and dashed spacing rings.
@@ -65,18 +65,18 @@ connects the sloping rulers visually; it is not a 3D angle protractor.
 
 | While you are… | Action | Keyboard | Xbox |
 | --- | --- | --- | --- |
-| Placing sticks | Cycle stick preview modes | Caps Lock | Hold Back |
+| Placing sticks | Cycle stick preview modes | Hold Caps Lock | Hold Back |
 | Editing a stick | Toggle that stick’s two circles | Tap R | Tap A |
 | Editing a stick | Adjust the radii | Hold R | Hold A |
 | Using the tool | Show or hide all guides for this session | Ctrl+Alt+C | — |
 
-Hold for half a second. If **Back** is bound to Grade grid, tapping it during
+Hold for half a second on all three input types to cycle preview modes. If **Back** is bound to Grade grid, tapping it during
 placement switches the grid on release. Holding it leaves the grid unchanged.
 Expand **F1** to see the shortcuts for your current input device.
 Open **Distance Guides > Settings > Key bindings** to change the three
-keyboard shortcuts and choose A or Back for stick editing. Back still toggles
-the preview during placement; Interact follows the game-defined binding. The mod loader also stores these keyboard
-shortcuts in `mod_configs/stick_circles.ini`.
+keyboard shortcuts, gamepad buttons and joystick buttons in a single table. Defaults are shown above; Interact follows the game's binding. The mod loader stores these preferences in `mod_configs/stick_circles.ini`.
+
+![Key Bindings showing keyboard, gamepad and joystick assignments with advisory warnings](docs/key-bindings.png)
 
 ## Repeat a spacing pattern
 
@@ -106,9 +106,7 @@ radii you applied become the defaults for new sticks and for sticks without
 saved radii. These defaults carry across sites until you close the game.
 
 Only the selected group’s guides appear. Each stick’s own circles sit at
-its grade mark. Road sticks have full circles. On a Pad with triangles, the
-guides follow the angles of the triangles meeting at each stick. A Pad with
-only one or two sticks uses full circles.
+its grade mark. Both Road and Pad sticks have full circles, including Pad boundary sticks.
 
 ## Personalise the distance guides
 
@@ -206,3 +204,7 @@ Before supporting a new build, recheck the grade builder call site,
 buffer layout, aligned allocation functions and renderer against that build.
 Test Road and Pad in game with sticks of different heights. Check that the
 player occludes the guides and that toggling twice restores the original lines.
+
+### Binding conflicts (experimental)
+
+The Key Bindings view lists each action with keyboard, XInput gamepad and DirectInput joystick buttons side by side. X clears a binding and the circular arrow restores its default. Keep at least one Adjust radii binding; R is a recovery key if the configured controller is unavailable. Warnings are advisory: duplicate mod bindings and observed staging5 game defaults may be shown, but custom game bindings and other mods are not checked. Joystick warnings compare device instance and button, not axes. A hold binding may also trigger an existing game action; for example, LB can switch the grade group. Only the original Back / Grade grid special case separates the short game press and the mod hold. The native action wheel can still open on its assigned button during capture; avoid using that button for mod shortcuts.

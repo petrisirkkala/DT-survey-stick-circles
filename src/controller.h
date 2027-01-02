@@ -56,6 +56,7 @@ GridActionCapture captureGrid(uintptr_t context,uint8_t action){
         unsigned group,id;
         if(editor(site,group,id))
             return editPadBinding==XINPUT_GAMEPAD_BACK?GridActionCapture::consume:GridActionCapture::pass;
+        if(previewPadBinding!=XINPUT_GAMEPAD_BACK) return GridActionCapture::pass;
         group=selectedStickGroup(site);
         return group<8 && !groupHidden(site,group)
             ? GridActionCapture::defer : GridActionCapture::pass;
@@ -181,6 +182,29 @@ bool installEditToggle(){
            api->HookCall(mod,0x97c8a2,0x10ce0,reinterpret_cast<void*>(&interactHeld),&interactHeldOriginal);
 }
 
+// Stable 8bc760ee0dcf: all ten verified direct calls to the resolved native
+// input float evaluator, in wrappers at 0x106b0 and 0x10ce0. The mod reads
+// raw inputs independently; only the panel's native input is neutralised.
+constexpr std::array<uint32_t,10> nativeInputCalls{
+    0x10811,0x1083b,0x10983,0x109ad,0x10abc,
+    0x10ae7,0x10b29,0x10b54,0x10e16,0x10e44
+};
+void* nativeInputOriginals[nativeInputCalls.size()]{};
+std::atomic<bool> nativeInputGateReady{false};
+using NativeInputValue=float (*)(uintptr_t,uintptr_t,uint8_t,uint8_t,uintptr_t,int);
+template<size_t slot>
+float modalInputValue(uintptr_t binding,uintptr_t input,uint8_t a,uint8_t b,uintptr_t state,int mode){
+    if(nativeInputGateReady && panelSite.load()!=0 && !fault) return 0.0f;
+    return reinterpret_cast<NativeInputValue>(nativeInputOriginals[slot])(binding,input,a,b,state,mode);
+}
+template<size_t... I>
+bool installNativeInputGate(std::index_sequence<I...>){
+    const std::array<void*,sizeof...(I)> hooks{reinterpret_cast<void*>(&modalInputValue<I>)...};
+    for(size_t i=0;i<nativeInputCalls.size();++i)
+        if(!api->HookCall(mod,nativeInputCalls[i],0x3600,hooks[i],&nativeInputOriginals[i])) return false;
+    nativeInputGateReady=true;
+    return true;
+}
 bool installController(){
     const void* const dispatcherHooks[]{
         reinterpret_cast<void*>(&controllerAction<0>),reinterpret_cast<void*>(&controllerAction<1>),
