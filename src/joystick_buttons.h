@@ -7,8 +7,26 @@ struct JoyDevice {
     IDirectInputDevice8A* device=nullptr;
     std::array<BYTE,128> buttons{},previous{};
     bool available=false;
+    HANDLE changed=nullptr;
+    bool needsPoll=true,buffered=false;
+    ULONGLONG checked=0;
 };
-std::vector<JoyDevice> joyDevices;
+std::vector<JoyDevice> joyDevices; // frame-thread snapshots, never call device APIs here
+std::vector<JoyDevice> workerJoyDevices; // exclusively owned by one background job
+std::atomic<bool> joyJobBusy{false};
+SRWLOCK joySnapshotLock=SRWLOCK_INIT;
+std::vector<JoyDevice> joySnapshot;
+uint64_t joySnapshotEpoch=0;
+ULONGLONG joySnapshotAt=0;
+struct JoyRequest {
+    HMODULE module=nullptr;
+    HWND window=nullptr;
+    std::array<std::string,3> bindings;
+    uint64_t epoch=0;
+    bool enabled=false, captureAll=false;
+};
+JoyRequest joyRequest; // single writer, published before submission
+
 IDirectInput8A* joystickInput=nullptr;
 ULONGLONG lastJoyScan=0;
 HWND joystickWindow=nullptr;
@@ -99,13 +117,21 @@ BOOL CALLBACK discoverJoystick(const DIDEVICEINSTANCEA* instance,void*){
     // XInput pads are captured in their own column, not duplicated here.
     if(type==DI8DEVTYPE_GAMEPAD || type==DI8DEVTYPE_KEYBOARD || type==DI8DEVTYPE_MOUSE) return DIENUM_CONTINUE;
     const auto id=joystickId(instance->guidInstance);
-    for(const auto& item:joyDevices) if(item.id==id) return DIENUM_CONTINUE;
+    for(const auto& item:workerJoyDevices) if(item.id==id) return DIENUM_CONTINUE;
     IDirectInputDevice8A* device=nullptr;
     if(FAILED(joystickInput->CreateDevice(instance->guidInstance,&device,nullptr))) return DIENUM_CONTINUE;
     if(FAILED(device->SetDataFormat(&c_dfDIJoystick2)) ||
        FAILED(device->SetCooperativeLevel(joystickWindow,DISCL_NONEXCLUSIVE|DISCL_BACKGROUND))){
         device->Release(); return DIENUM_CONTINUE;
     }
+    DIPROPDWORD buffer{};
+    buffer.diph.dwSize=sizeof buffer; buffer.diph.dwHeaderSize=sizeof(DIPROPHEADER);
+    buffer.diph.dwHow=DIPH_DEVICE; buffer.dwData=128;
+    const bool buffered=SUCCEEDED(device->SetProperty(DIPROP_BUFFERSIZE,&buffer.diph));
+    HANDLE event=CreateEventW(nullptr,FALSE,FALSE,nullptr);
+    if(event && FAILED(device->SetEventNotification(event))){CloseHandle(event);event=nullptr;}
+    DIDEVCAPS caps{};caps.dwSize=sizeof caps;
+    const bool needsPoll=!event || FAILED(device->GetCapabilities(&caps)) || (caps.dwFlags&(DIDC_POLLEDDATAFORMAT|DIDC_POLLEDDEVICE))!=0;
     device->Acquire();
     DIPROPGUIDANDPATH property{};
     property.diph.dwSize=sizeof property; property.diph.dwHeaderSize=sizeof(DIPROPHEADER);
@@ -118,7 +144,8 @@ BOOL CALLBACK discoverJoystick(const DIDEVICEINSTANCEA* instance,void*){
     }
     char model[32]{};
     std::snprintf(model,sizeof model,"vid_%04x&pid_%04x",unsigned(LOWORD(instance->guidProduct.Data1)),unsigned(HIWORD(instance->guidProduct.Data1)));
-    joyDevices.push_back({id,instance->tszInstanceName,path,model,device});
+    workerJoyDevices.push_back({id,instance->tszInstanceName,path,model,device});
+    auto& d=workerJoyDevices.back(); d.changed=event; d.needsPoll=needsPoll; d.buffered=buffered;
     return DIENUM_CONTINUE;
 }
 void loadJoy(){
@@ -131,39 +158,121 @@ bool saveJoy(unsigned i,std::string value){
     if(!api->SetSetting(mod,joySettings[i],value.empty()?"none":value.c_str())) return false;
     joyBinding[i]=std::move(value); return true;
 }
-void pollJoy(bool enabled,bool captureAll){
-    if(!enabled){
-        for(auto& d:joyDevices){d.buttons.fill(0);d.previous.fill(0);d.available=false;}
-        return;
+void releaseWorkerJoy(){
+    for(auto& d:workerJoyDevices){
+        d.device->Unacquire();
+        if(d.changed) {d.device->SetEventNotification(nullptr);CloseHandle(d.changed);}
+        d.device->Release();
     }
-    auto now=GetTickCount64();
-    if(!joystickInput || now-lastJoyScan>=2000){
+    workerJoyDevices.clear();
+    if(joystickInput){joystickInput->Release();joystickInput=nullptr;}
+    lastJoyScan=0;joystickWindow=nullptr;
+}
+void readWorkerJoy(const JoyRequest& request){
+    if(!request.enabled){releaseWorkerJoy();return;}
+    const auto now=GetTickCount64();
+    if(!joystickInput){
+        joystickWindow=request.window;
+        if(!joystickWindow || FAILED(DirectInput8Create(GetModuleHandle(nullptr),DIRECTINPUT_VERSION,IID_IDirectInput8A,
+             reinterpret_cast<void**>(&joystickInput),nullptr))) return;
+    }
+    if(!lastJoyScan || now-lastJoyScan>=2000){
         lastJoyScan=now;
-        if(!joystickInput){
-            joystickWindow=GetForegroundWindow();
-            if(FAILED(DirectInput8Create(GetModuleHandle(nullptr),DIRECTINPUT_VERSION,IID_IDirectInput8A,
-                                        reinterpret_cast<void**>(&joystickInput),nullptr))) return;
-        }
         joystickInput->EnumDevices(DI8DEVCLASS_GAMECTRL,discoverJoystick,nullptr,DIEDFL_ATTACHEDONLY);
     }
-    for(auto& d:joyDevices){
-        if(!captureAll && std::none_of(joyBinding.begin(),joyBinding.end(),[&](const auto& value){return value.starts_with(d.id+":");})){
-            d.buttons.fill(0); d.previous.fill(0); d.available=false; continue;
+    for(auto& d:workerJoyDevices){
+        if(!request.captureAll && std::none_of(request.bindings.begin(),request.bindings.end(),[&](const auto& value){return value.starts_with(d.id+":");})){
+            d.buttons.fill(0);d.available=false;continue;
         }
-        d.previous=d.buttons;
-        const bool wasAvailable=d.available;
-        d.available=false;
+        // Drivers that require Poll still run here, never on the frame thread.
+        if(d.needsPoll) d.device->Poll();
+        const bool changed=d.changed && WaitForSingleObject(d.changed,0)==WAIT_OBJECT_0;
+        const bool heartbeat=!d.available || now-d.checked>=250;
+        if(!changed && !d.needsPoll && !heartbeat) continue;
+        if(d.buffered && d.available && !heartbeat){
+            DIDEVICEOBJECTDATA events[128]{}; DWORD count=128;
+            const HRESULT result=d.device->GetDeviceData(sizeof(DIDEVICEOBJECTDATA),events,&count,0);
+            if(result==DI_OK){
+                for(DWORD j=0;j<count;++j){
+                    constexpr DWORD first=DWORD(offsetof(DIJOYSTATE2,rgbButtons));
+                    const DWORD offset=events[j].dwOfs;
+                    if(offset>=first && offset-first<d.buttons.size())
+                        d.buttons[offset-first]=BYTE(events[j].dwData&0x80);
+                }
+                continue;
+            }
+        }
+        // Initial state, periodic connection check, unsupported buffering or overflow.
         DIJOYSTATE2 state{};
-        d.device->Poll();
         if(FAILED(d.device->GetDeviceState(sizeof state,&state))){
-            if(FAILED(d.device->Acquire())){d.buttons.fill(0);continue;}
-            d.device->Poll();
-            if(FAILED(d.device->GetDeviceState(sizeof state,&state))){d.buttons.fill(0);continue;}
+            if(FAILED(d.device->Acquire())){d.buttons.fill(0);d.available=false;continue;}
+            if(d.needsPoll) d.device->Poll();
+            if(FAILED(d.device->GetDeviceState(sizeof state,&state))){d.buttons.fill(0);d.available=false;continue;}
         }
-        d.available=true;
+        d.checked=now;d.available=true;
         std::copy_n(state.rgbButtons,d.buttons.size(),d.buttons.begin());
-        if(!wasAvailable) d.previous=d.buttons;
+        if(d.buffered){
+            DWORD count=INFINITE;
+            d.device->GetDeviceData(sizeof(DIDEVICEOBJECTDATA),nullptr,&count,0);
+        }
     }
+}
+void CALLBACK joyWorker(PTP_CALLBACK_INSTANCE instance,void* context){
+    // Retain the DLL for this finite callback, even when the loader hot-reloads it.
+    auto* request=static_cast<JoyRequest*>(context);
+    FreeLibraryWhenCallbackReturns(instance,request->module);
+    const auto epoch=request->epoch;
+    try {
+        readWorkerJoy(*request);
+        auto snapshot=workerJoyDevices;
+        for(auto& d:snapshot){d.device=nullptr;d.changed=nullptr;}
+        AcquireSRWLockExclusive(&joySnapshotLock);
+        joySnapshot.swap(snapshot);joySnapshotEpoch=epoch;joySnapshotAt=GetTickCount64();
+        ReleaseSRWLockExclusive(&joySnapshotLock);
+    } catch(...) {}
+    joyJobBusy.store(false,std::memory_order_release);
+}
+void pollJoy(bool enabled,bool captureAll){
+    static bool previousEnabled=false,previousCapture=false;
+    static uint64_t epoch=1;
+    static ULONGLONG submitted=0,lastRead=0;
+    static bool cleanupNeeded=false;
+    const auto now=GetTickCount64();
+    if(enabled!=previousEnabled || captureAll!=previousCapture){
+        ++epoch;cleanupNeeded=previousEnabled && !enabled;
+        previousEnabled=enabled;previousCapture=captureAll;
+        for(auto& d:joyDevices){d.buttons.fill(0);d.previous.fill(0);d.available=false;}
+        lastRead=0;
+    }
+    // A snapshot's rising edges are exposed exactly once to the frame thread.
+    for(auto& d:joyDevices) d.previous=d.buttons;
+    std::vector<JoyDevice> next;
+    ULONGLONG received=0;
+    if(enabled && TryAcquireSRWLockExclusive(&joySnapshotLock)){
+        if(joySnapshotEpoch==epoch && joySnapshotAt!=lastRead && GetTickCount64()-joySnapshotAt<=500){
+            next.swap(joySnapshot);received=joySnapshotAt;
+        }
+        ReleaseSRWLockExclusive(&joySnapshotLock);
+    }
+    if(received){
+        for(auto& d:next){
+            auto old=std::find_if(joyDevices.begin(),joyDevices.end(),[&](const auto& item){return item.id==d.id;});
+            d.previous=old!=joyDevices.end() && old->available ? old->buttons : d.buttons;
+        }
+        joyDevices.swap(next);lastRead=received;
+    }
+    if(!enabled || (lastRead && GetTickCount64()-lastRead>500))
+        for(auto& d:joyDevices){d.buttons.fill(0);d.previous.fill(0);d.available=false;}
+    if((!enabled && !cleanupNeeded) || now-submitted<16 || joyJobBusy.exchange(true,std::memory_order_acq_rel)) return;
+    HMODULE module=nullptr;
+    if(!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,reinterpret_cast<LPCSTR>(&joyWorker),&module)){
+        joyJobBusy=false;return;
+    }
+    joyRequest={module,GetForegroundWindow(),joyBinding,epoch,enabled,captureAll};
+    if(!TrySubmitThreadpoolCallback(joyWorker,&joyRequest,nullptr)){
+        FreeLibrary(module);joyJobBusy=false;return;
+    }
+    submitted=now;cleanupNeeded=false;
 }
 bool decodeJoy(std::string_view value,std::string_view& id,unsigned& button){
     if(value.size()<34 || value[32]!=':') return false;

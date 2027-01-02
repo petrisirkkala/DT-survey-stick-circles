@@ -241,6 +241,7 @@ void frame(uintptr_t site){
     }
     if(multiplayer && visibilityHooks) multiplayerVisibility();
     if(!site || fault || multiplayer) {
+        pollJoy(false,false);
         lastSite=0;
         lastRevision=0;
         placement.fill({});
