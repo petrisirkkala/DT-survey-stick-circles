@@ -135,9 +135,33 @@ PanelItem movePanelFocus(PanelItem item,int vertical,int horizontal,bool wrap){
     return item;
 }
 
+// Match the game's Controls sheet: paper-coloured square, ink outline,
+// and a red X when enabled. The existing navigation remains unchanged.
+bool guideCheckbox(const char* label,bool* value){
+    const float k=paper::S(), side=20*k, gap=9*k;
+    const char* end=ImGui::FindRenderedTextEnd(label);
+    const auto text=ImGui::CalcTextSize(label,end);
+    const float h=std::max(side,text.y);
+    const auto pos=ImGui::GetCursorScreenPos();
+    const bool clicked=ImGui::InvisibleButton(label,ImVec2(side+gap+text.x,h));
+    if(clicked) *value=!*value;
+    const ImVec2 a(pos.x,pos.y+(h-side)*.5f), b(a.x+side,a.y+side);
+    auto* dl=ImGui::GetWindowDrawList();
+    paper::Frame(dl,a,b,paper::Px(1.7f),paper::kInk);
+    if(*value){
+        const float in=5*k;
+        dl->AddLine(ImVec2(a.x+in,a.y+in),ImVec2(b.x-in,b.y-in),paper::kRed,paper::Px(2.6f));
+        dl->AddLine(ImVec2(b.x-in-2*k,a.y+in+2*k),ImVec2(a.x+in,b.y-in),paper::kRed,paper::Px(2.6f));
+    }
+    dl->AddText(ImVec2(a.x+side+gap,pos.y+(h-text.y)*.5f),paper::kInk,label,end);
+    return clicked;
+}
 void drawPanelFocus(ImDrawList* draw,ImVec2 a,ImVec2 b){
     const float margin=3*paper::S();
-    paper::Frame(draw,ImVec2(a.x-margin,a.y-margin),ImVec2(b.x+margin,b.y+margin),
+    const auto pos=ImGui::GetWindowPos(), size=ImGui::GetWindowSize();
+    const float padding=ImGui::GetStyle().WindowPadding.x;
+    paper::Frame(draw,ImVec2(std::max(a.x-margin,pos.x+padding),a.y-margin),
+                 ImVec2(std::min(b.x+margin,pos.x+size.x-padding),b.y+margin),
                  paper::Px(1.5f),paper::kRed);
 }
 
@@ -280,6 +304,16 @@ struct RadiusPanel {
     bool bindingsTab=false;
     int bindingsFocus=0, captureBinding=-1;
     std::string bindingsError;
+    std::array<std::string,3> bindingChips{};
+    std::array<bool,3> keyboardDefaults{};
+    ULONGLONG bindingsReadAt=0;
+    void refreshBindings(){
+        for(unsigned i=0;i<3;++i){
+            bindingChips[i]=bindingChip(i); char current[128]{};
+            keyboardDefaults[i]=!api->Setting(mod,guideBindings[i].setting,current,sizeof current) || !_stricmp(current,guideBindings[i].initial);
+        }
+        bindingsReadAt=GetTickCount64();
+    }
     ULONGLONG settingsSaveAt=0;
     int settingsFocus=0;
     GuideSettings settingsDraft{};
@@ -318,67 +352,192 @@ struct RadiusPanel {
         if(ImGui::GetActiveID()) ImGui::ClearActiveID();
     }
     void openBindings(){
-        bindingsTab=true; bindingsFocus=0; captureBinding=-1; bindingsError.clear();
+        bindingsTab=true; bindingsFocus=0; captureBinding=-1; bindingsError.clear(); refreshBindings();
     }
     void closeBindings(){
         bindingsTab=false; captureBinding=-1; bindingsError.clear();
     }
-    bool drawBindings(WORD pressed,int vertical,bool activate,bool escape){
+    bool bindingAtDefault(unsigned row,int device) const {
+        if(device==2) return joyBinding[row].empty();
+        if(device==1) return padSetting(row)==padDefaults[row];
+        return keyboardDefaults[row];
+    }
+    bool hiddenBindingFocus(int index) const {
+        return index%3==2 && bindingAtDefault(unsigned(index/9),(index%9)/3);
+    }
+    static constexpr int moveBindingFocus(int focus,int vertical,int horizontal,bool tab){
+        if(tab) return (focus+horizontal+27)%27;
+        const int row=(focus/9+vertical+3)%3;
+        const int col=(focus%9+horizontal+9)%9;
+        return row*9+col;
+    }
+    bool bindingResetButton(float side){
+        const bool clicked=ImGui::Button("##reset",ImVec2(side,side));
+        auto a=ImGui::GetItemRectMin(), b=ImGui::GetItemRectMax();
+        const ImVec2 c((a.x+b.x)*.5f,(a.y+b.y)*.5f);
+        const float r=side*.25f;
+        auto* dl=ImGui::GetWindowDrawList();
+        const ImU32 ink=ImGui::GetColorU32(ImGuiCol_Text);
+        dl->PathArcTo(c,r,-2.8f,2.4f,14); dl->PathStroke(ink,0,paper::Px(1.7f));
+        const ImVec2 tip(c.x+r*std::cos(-2.8f),c.y+r*std::sin(-2.8f));
+        dl->AddTriangleFilled(tip,ImVec2(tip.x+r*.15f,tip.y-r*.85f),ImVec2(tip.x+r*.80f,tip.y+r*.32f),ink);
+        return clicked;
+    }
+    bool drawBindings(WORD pressed,int vertical,int horizontal,bool activate,bool escape){
+        if(GetTickCount64()-bindingsReadAt>=1000) refreshBindings();
         const bool wasCapturing=captureBinding>=0;
         const bool back=(pressed&XINPUT_GAMEPAD_B)!=0 || escape;
+        auto saveKey=[&](unsigned i,const char* value){
+            if(!api->SetSetting(mod,guideBindings[i].setting,value)) bindingsError="Could not save this key.";
+            else {bindingsError.clear(); refreshBindings();}
+        };
+        auto saveButton=[&](unsigned i,WORD value){
+            if(!savePad(i,value)) bindingsError="Could not save this button.";
+            else bindingsError.clear();
+        };
         if(wasCapturing){
-            if(back) captureBinding=-1;
-            else {
-                const auto key=readBindingPress();
-                if(!key.value.empty()){
-                    if(bindingConflict(unsigned(captureBinding),key.chip))
-                        bindingsError="Already used by another distance guide action.";
-                    else if(api->SetSetting(mod,guideBindings[captureBinding].setting,key.value.c_str())){
-                        captureBinding=-1; bindingsError.clear();
-                    } else bindingsError="Could not save this key.";
+            if(escape) captureBinding=-1;
+            else{
+                unsigned row=unsigned(captureBinding/3);
+                int device=captureBinding%3;
+                if(device==2){
+                    auto binding=readJoyPress();
+                    if(!binding.empty()){if(saveJoy(row,binding)) captureBinding=-1;else bindingsError="Could not save joystick button.";}
+                } else if(device==1){
+                    for(const auto& choice:padButtons) if(pressed&choice.bit){
+                        saveButton(row,choice.bit); captureBinding=-1; break;
+                    }
+                } else if(back) captureBinding=-1;
+                else {
+                    const auto key=readBindingPress();
+                    if(!key.value.empty()){saveKey(row,key.value.c_str()); captureBinding=-1;}
                 }
             }
         } else if(back){closeBindings(); return false;}
-        else bindingsFocus=(bindingsFocus+vertical+5)%5;
+        else {
+            const bool tab=ImGui::IsKeyPressed(ImGuiKey_Tab,true);
+            bindingsFocus=moveBindingFocus(bindingsFocus,vertical,horizontal,tab);
+            if(horizontal){
+                for(int n=0;n<27 && hiddenBindingFocus(bindingsFocus);++n)
+                    bindingsFocus=moveBindingFocus(bindingsFocus,0,horizontal>0?1:-1,tab);
+            } else if(hiddenBindingFocus(bindingsFocus)) bindingsFocus-=2;
+        }
+        const float width=std::min(1120*paper::S(),ImGui::GetIO().DisplaySize.x-48*paper::S());
         ImGui::SetNextWindowPos(ImVec2(24*paper::S(),88*paper::S()),ImGuiCond_Always);
-        ImGui::SetNextWindowSize(ImVec2(360*paper::S(),0));
+        ImGui::SetNextWindowSize(ImVec2(width,0));
         ImGui::SetNextWindowFocus();
-        if(ImGui::Begin("Distance guides",nullptr,ImGuiWindowFlags_AlwaysAutoResize |
+        if(ImGui::Begin("Distance guide controls",nullptr,ImGuiWindowFlags_AlwaysAutoResize |
                          ImGuiWindowFlags_NoNavInputs | ImGuiWindowFlags_NoSavedSettings |
                          ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove)){
             paper::Sheet();
             if(paper::Title("KEY BINDINGS","Back")) closeBindings();
-            for(unsigned i=0;i<guideBindings.size();++i){
-                ImGui::PushID(int(i));
-                ImGui::TextUnformatted(guideBindings[i].label);
-                const auto chip=bindingChip(i);
-                const char* label=captureBinding==int(i)?"PRESS A KEY":chip.empty()?"NOT BOUND":chip.c_str();
-                const bool clicked=dialogButton(label,"",false,bindingsFocus==int(i));
-                if(!wasCapturing && (clicked || (activate && bindingsFocus==int(i)))){
-                    bindingsFocus=int(i); captureBinding=int(i); bindingsError.clear();
+            ImGui::PushStyleColor(ImGuiCol_TableHeaderBg,ImGui::ColorConvertU32ToFloat4(paper::kPaperBot));
+            ImGui::PushStyleColor(ImGuiCol_TableBorderLight,ImGui::ColorConvertU32ToFloat4(paper::kRule));
+            if(ImGui::BeginTable("bindings",4,ImGuiTableFlags_BordersInnerH|ImGuiTableFlags_BordersInnerV|ImGuiTableFlags_SizingStretchProp)){
+                ImGui::TableSetupColumn("Action",ImGuiTableColumnFlags_WidthStretch,1.45f);
+                ImGui::TableSetupColumn("Keyboard",ImGuiTableColumnFlags_WidthStretch,1);
+                ImGui::TableSetupColumn("Gamepad",ImGuiTableColumnFlags_WidthStretch,1);
+                ImGui::TableSetupColumn("Joystick",ImGuiTableColumnFlags_WidthStretch,1.15f);
+                { paper::Font font(paper::fBold,17.5f); ImGui::TableHeadersRow(); }
+                for(unsigned i=0;i<guideBindings.size();++i){
+                    ImGui::PushID(int(i)); ImGui::TableNextRow(); ImGui::TableSetColumnIndex(0);
+                    { paper::Font font(paper::fLabel,15.5f); ImGui::TextWrapped("%s",guideBindings[i].label); }
+                    for(int col=0;col<3;++col){
+                        ImGui::PushID(col); ImGui::TableSetColumnIndex(col+1);
+                        const auto& key=bindingChips[i]; const WORD pad=padSetting(i);
+                        const bool assigned=col==2?!joyBinding[i].empty():col==1?pad!=0:!key.empty();
+                        const auto chip=col==2?joyChip(i):col==1?std::string(editPadName(pad)):key;
+                        const int cell=int(i)*3+col;
+                        const int keyFocus=cell*3;
+                        std::string label=captureBinding==cell?"PRESS INPUT":assigned?chip:"NOT BOUND";
+
+                        if(i==2 && col!=2 && assigned && captureBinding!=cell) label=chip+" / "+chip+" (hold)";
+                        if(col==2 && assigned && captureBinding!=cell){
+                            const auto split=chip.rfind(" #");
+                            if(split!=std::string::npos)
+                                label="Button "+chip.substr(split+2)+"\n"+chip.substr(0,split);
+                            if(i==2) label+="\n(tap / hold)";
+                        }
+                        if(i==1 && assigned && captureBinding!=cell) label+=" (hold)";
+                        if(bindingsFocus==keyFocus) ImGui::PushStyleColor(ImGuiCol_Button,ImVec4(.85f,.72f,.42f,1));
+                        // Reserve space for two square icons. Size the value font
+                        // independently of the game's global UI font scale.
+                        const float side=std::max(28*paper::S(),ImGui::GetStyle().FramePadding.y*2+15*paper::S());
+                        const float bindingWidth=std::max(1.0f,ImGui::GetContentRegionAvail().x-2*(side+ImGui::GetStyle().ItemSpacing.x));
+                        float fontSize=15.5f;
+                        {
+                            paper::Font font(paper::fBold,fontSize);
+                            const float usable=std::max(1.0f,bindingWidth-2*ImGui::GetStyle().FramePadding.x);
+                            const float measured=ImGui::CalcTextSize(label.c_str()).x;
+                            if(measured>usable) fontSize=std::max(10.5f,fontSize*usable/measured);
+                        }
+                        bool clicked=false;
+                        {
+                            paper::Font font(paper::fBold,fontSize);
+                            const float height=std::max(side,ImGui::CalcTextSize(label.c_str()).y+2*ImGui::GetStyle().FramePadding.y);
+                            clicked=ImGui::Button(label.c_str(),ImVec2(bindingWidth,height));
+                        }
+                        if(bindingsFocus==keyFocus) ImGui::PopStyleColor();
+                        if(assigned && ImGui::IsItemHovered()) ImGui::SetTooltip("%s",col==2?joyChip(i,true).c_str():chip.c_str());
+                        if(!wasCapturing && (clicked || (activate && bindingsFocus==keyFocus))){
+                            bindingsFocus=keyFocus; captureBinding=cell; bindingsError.clear();
+                        }
+                        const bool otherRoute=(col!=0 && !key.empty()) || (col!=1 && pad!=0) || (col!=2 && !joyBinding[i].empty());
+                        const bool canRemove=assigned && canRemoveBinding(i,otherRoute);
+                        ImGui::SameLine();
+                        ImGui::BeginDisabled(wasCapturing || !canRemove);
+                        const bool clearFocus=bindingsFocus==keyFocus+1;
+                        if(clearFocus) ImGui::PushStyleColor(ImGuiCol_Button,ImVec4(.85f,.72f,.42f,1));
+                        bool clearClicked=false;
+                        { paper::Font font(paper::fBold,15.5f); clearClicked=ImGui::Button("X",ImVec2(side,side)); }
+                        if(clearFocus) ImGui::PopStyleColor();
+                        if(!wasCapturing && canRemove && (clearClicked || (activate && clearFocus))){
+                            bindingsFocus=keyFocus+1;
+                            if(col==2) saveJoy(i,"");else if(col==1) saveButton(i,0);else saveKey(i,"none");
+                        }
+                        ImGui::EndDisabled();
+                        if(ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                            ImGui::SetTooltip("%s",!assigned?"No binding":canRemove?"Clear binding":"At least one Adjust radii binding must remain.");
+                        ImGui::SameLine();
+                        if(bindingAtDefault(i,col)){
+                            ImGui::Dummy(ImVec2(side,side));
+                        } else {
+                            ImGui::BeginDisabled(wasCapturing);
+                            const bool resetFocus=bindingsFocus==keyFocus+2;
+                            if(resetFocus) ImGui::PushStyleColor(ImGuiCol_Button,ImVec4(.85f,.72f,.42f,1));
+                            const bool resetClicked=bindingResetButton(side);
+                            if(resetFocus) ImGui::PopStyleColor();
+                            if(!wasCapturing && (resetClicked || (activate && resetFocus))){
+                                bindingsFocus=keyFocus+2;
+                                if(col==2){if(canRemoveBinding(i,otherRoute)) saveJoy(i,"");else bindingsError="Keep at least one Adjust radii binding.";}
+                                else if(col==1) saveButton(i,padDefaults[i]);else saveKey(i,guideBindings[i].initial);
+                            }
+                            ImGui::EndDisabled();
+                            if(ImGui::IsItemHovered()) ImGui::SetTooltip("Restore default");
+                        }
+                        const auto warning=col==2?joyWarning(i):col==1?padBindingWarning(i):bindingWarning(i,bindingChips);
+                        if(!warning.empty()){
+                            ImGui::PushStyleColor(ImGuiCol_Text,ImVec4(.72f,.24f,.08f,1));
+                            { paper::Font font(paper::fLabel,13.5f); ImGui::TextWrapped("%s",warning.c_str()); } ImGui::PopStyleColor();
+                        }
+                        ImGui::PopID();
+                    }
+
+                    ImGui::PopID();
                 }
-                ImGui::PopID();
+                ImGui::EndTable();
             }
-            ImGui::TextUnformatted("Controller edit button (tap / hold)");
-            const WORD pad=editPadBinding.load();
-            if(!wasCapturing && (dialogButton(editPadName(pad),"",false,bindingsFocus==3) ||
-                                (activate && bindingsFocus==3))){
-                bindingsFocus=3; bindingsError.clear();
-                if(!saveEditPad(pad==XINPUT_GAMEPAD_A?XINPUT_GAMEPAD_BACK:XINPUT_GAMEPAD_A))
-                    bindingsError="Could not save controller button.";
+            ImGui::PopStyleColor(2);
+            {
+                paper::Font font(paper::fLabel,13.5f);
+                if(captureBinding>=0) ImGui::TextUnformatted("Press input or Esc to cancel.");
+                else ImGui::TextUnformatted("Select a binding to change it. X clears it; Reset restores the default.");
+                if(!bindingsError.empty()) ImGui::TextWrapped("%s",bindingsError.c_str());
+                ImGui::TextWrapped("Warnings are informational. Game defaults are a reference; remapped game controls and other mods are not checked.");
+                ImGui::TextWrapped("Hold bindings may also trigger game actions. Back / Grade grid is the exception.");
+                ImGui::TextWrapped("If the Adjust radii controller is disconnected, R is available as a fallback.");
+                ImGui::TextUnformatted("Saved automatically");
             }
-            const bool reset=dialogButton("RESET KEYS","",false,bindingsFocus==4);
-            if(!wasCapturing && (reset || (activate && bindingsFocus==4))){
-                bindingsError.clear();
-                for(const auto& item:guideBindings)
-                    if(!api->SetSetting(mod,item.setting,item.initial)) bindingsError="Could not reset every key.";
-                if(!saveEditPad(defaultEditPad)) bindingsError="Could not reset controller button.";
-            }
-            if(captureBinding>=0) ImGui::TextUnformatted("Press a key or Esc to cancel.");
-            else ImGui::TextUnformatted("Select a key to change it.");
-            if(!bindingsError.empty()) ImGui::TextWrapped("%s",bindingsError.c_str());
-            ImGui::TextWrapped("Gamepad placement preview: hold Back. Interact follows the game's binding.");
-            ImGui::TextUnformatted("Saved automatically");
         }
         ImGui::End();
         ImGui::SetNextFrameWantCaptureKeyboard(true);
@@ -387,7 +546,7 @@ struct RadiusPanel {
     }
     bool drawSettings(PadInput pad,WORD pressed,int vertical,int horizontal,bool activate,bool escape,
                       bool wasTyping,StickRadii& radii){
-        if(bindingsTab) return drawBindings(pressed,vertical,activate,escape);
+        if(bindingsTab) return drawBindings(pressed,vertical,horizontal,activate,escape);
         constexpr int last=13;
         settingsFocus=(settingsFocus+vertical+last+1)%(last+1);
         if(escape || (pressed&XINPUT_GAMEPAD_B)){closeSettings(); return false;}
@@ -406,7 +565,7 @@ struct RadiusPanel {
             dialogButton("SETTINGS","",true,settingsFocus==0);
             auto toggle=[&](int row,const char* label,bool& value){
                 if(activate && settingsFocus==row) value=!value;
-                if(ImGui::Checkbox(label,&value)) settingsFocus=row;
+                if(guideCheckbox(label,&value)) settingsFocus=row;
                 if(settingsFocus==row)
                     drawPanelFocus(ImGui::GetWindowDrawList(),ImGui::GetItemRectMin(),ImGui::GetItemRectMax());
             };
@@ -488,7 +647,7 @@ struct RadiusPanel {
                 changed=true;
             }
             if(settingsFailed) paper::Note("Could not save settings. Check the mod log.");
-            else ImGui::TextUnformatted(settingsPending?"Saving automatically...":"Saved automatically");
+            else { paper::Font font(paper::fLabel,13.5f); ImGui::TextUnformatted(settingsPending?"Saving automatically...":"Saved automatically"); }
             if(back) closeSettings();
         }
         ImGui::End();
@@ -558,13 +717,13 @@ struct RadiusPanel {
         typing=false;
         if(wasTyping && (tab || pressed)) ImGui::ClearActiveID();
         int vertical=int((pressed&XINPUT_GAMEPAD_DPAD_DOWN)!=0)-int((pressed&XINPUT_GAMEPAD_DPAD_UP)!=0);
-        if(tab) vertical=ImGui::GetIO().KeyShift?-1:1;
+        if(tab) vertical=bindingsTab?0:(ImGui::GetIO().KeyShift?-1:1);
         else if(!wasTyping && !vertical) vertical=int(keyboardDown)-int(keyboardUp);
         constexpr WORD horizontalButtons=XINPUT_GAMEPAD_DPAD_LEFT|XINPUT_GAMEPAD_DPAD_RIGHT;
         const WORD direction=pad.buttons&horizontalButtons;
         const int padStep=int(direction==XINPUT_GAMEPAD_DPAD_RIGHT)-int(direction==XINPUT_GAMEPAD_DPAD_LEFT);
         const int repeated=padHorizontalStep(direction,padStep,now,repeatButton,repeatAt,settingsTab);
-        const int horizontal=padStep?repeated:(wasTyping?0:int(keyboardRight)-int(keyboardLeft));
+        const int horizontal=bindingsTab && tab?(ImGui::GetIO().KeyShift?-1:1):padStep?repeated:(wasTyping?0:int(keyboardRight)-int(keyboardLeft));
         const bool activated=(pressed&XINPUT_GAMEPAD_A)!=0 || (!wasTyping && keyboardActivate);
         if(settingsTab){
             saveSingleIfDue(now,radii,file,view);
@@ -596,7 +755,12 @@ struct RadiusPanel {
             if(dialogButton("SETTINGS","",false,false)){
                 openSettings();
             }
-            ImGui::Text("Stick %u",id);
+            const char* colour=groupStickColour(panelSite.load(),group);
+            if(colour && *colour){
+                std::string title=colour;
+                if(title[0]>='a' && title[0]<='z') title[0]=char(title[0]-'a'+'A');
+                ImGui::Text("%s Stick #%u",title.c_str(),id);
+            } else ImGui::Text("Stick #%u",id);
             for(unsigned i=0;i<draft.size();++i){
                 ImGui::PushID(int(i));
                 ImGui::BeginGroup();
@@ -604,7 +768,8 @@ struct RadiusPanel {
                 const float fieldX=ImGui::GetCursorPosX()+ImGui::GetContentRegionAvail().x-inputWidth;
                 ImGui::AlignTextToFramePadding();
                 ImGui::TextUnformatted(i==0?"Ring 1 radius (m)":"Ring 2 radius (m)");
-                ImGui::SameLine(fieldX);
+                ImGui::SameLine(0,0);
+                ImGui::SetCursorPosX(fieldX);
                 ImGui::SetNextItemWidth(inputWidth);
                 if(i==selected && !wasTyping && keyboardActivate) ImGui::SetKeyboardFocusHere();
                 if(ImGui::InputText("##metres",fields[i],sizeof fields[i],ImGuiInputTextFlags_CharsDecimal)){
@@ -625,10 +790,9 @@ struct RadiusPanel {
                 ImGui::PopID();
             }
             char scopeLabel[80]{};
-            const char* colour=groupStickColour(panelSite.load(),group);
             if(colour) std::snprintf(scopeLabel,sizeof scopeLabel,"Apply to all %s sticks###apply_to_group",colour);
             else std::snprintf(scopeLabel,sizeof scopeLabel,"Apply to all sticks of this colour###apply_to_group");
-            if(ImGui::Checkbox(scopeLabel,&applyToGroup))
+            if(guideCheckbox(scopeLabel,&applyToGroup))
                 focus=PanelItem::group;
             if(focus==PanelItem::group)
                 drawPanelFocus(ImGui::GetWindowDrawList(),ImGui::GetItemRectMin(),ImGui::GetItemRectMax());
@@ -641,11 +805,13 @@ struct RadiusPanel {
             }
             if(closing) finish(radii,file,view);
             else saveSingleIfDue(now,radii,file,view);
-            if(saveFailed) paper::Note("Could not save the radii. Check the mod log.");
-            else if(applyToGroup) ImGui::TextUnformatted("Preview - all sticks saved when closed");
-            else ImGui::TextUnformatted(singlePending?"Saving automatically...":"Saved automatically");
-            if(controllerHints) ImGui::TextUnformatted("D-pad to move   A to select   B to close");
-            else ImGui::TextUnformatted("Tab or arrows to move   Esc to close");
+            { paper::Font font(paper::fLabel,13.5f);
+                if(saveFailed) paper::Note("Could not save the radii. Check the mod log.");
+                else if(applyToGroup) ImGui::TextWrapped("Preview - all sticks saved when closed");
+                else ImGui::TextUnformatted(singlePending?"Saving automatically...":"Saved automatically");
+                if(controllerHints) ImGui::TextWrapped("D-pad to move   A to select   B to close");
+                else ImGui::TextWrapped("Tab or arrows to move   Esc to close");
+            }
         }
         ImGui::End();
         ImGui::SetNextFrameWantCaptureKeyboard(true);

@@ -1,0 +1,114 @@
+Context	Action	Keyboard and mouse	Gamepad
+Camera	Look around (on foot)	Mouse; Up; Down; Left; Right	RS; d-pad
+Camera	Look around (trucks, bike, snowmobile, loaders, dozer)	Mouse; Shift+Up; Shift+Down; Shift+Left; Shift+Right	RS
+Camera	Look around (excavator)	Mouse	d-pad
+Camera	Change view	C	RS click
+Camera	Look behind	V	LS click
+Camera	Camera stick (loaders and dozer)		LB
+Travel	Drive (trucks, bandvagn, loaders, bike and snowmobile)	W; S	RT; LT
+Travel	Steer (wheeled machines)	A; D	-LS x
+Travel	Brake / handbrake	Space	d-pad left
+Travel	Forward / reverse		action wheel
+Travel	Lean (bike and snowmobile)	Down; Up	LS y; d-pad down; d-pad up
+Travel	Lean sideways (dirt bike)	Right; Left	RS x
+Travel	Throttle (dozer)	W; S	-LS y
+Travel	Steer (dozer)	D; A	LS x
+Travel	Left track (excavator)		LT; LB
+Travel	Right track (excavator)		RT; RB
+Travel	Travel (excavator)	Up; Down	
+Travel	Travel steer (excavator)	Right; Left	
+Travel	Speed range 1	1	
+Travel	Speed range 2	2	
+Travel	Speed range 3	3	
+Travel	Speed range 4	4	
+Travel	Speed range 5	5	
+Travel	Speed range 6	6	
+Travel	Speed range 7	7	
+Travel	Speed range 8	8	
+Travel	Speed range 9	9	
+Travel	Speed range menu		action wheel
+Hydraulics	Arm (hauler / hooklift)	I; K; Up; Down	LB + RS y
+Hydraulics	Slide (hooklift)	J; L; Left; Right	LB + -RS x
+Hydraulics	Arm (loaders)	Down; Up	RS y
+Hydraulics	Bucket (loaders)	Left; Right; LMB; RMB	-RS x
+Hydraulics	Attachment lever (loaders / truck)	E; Q	d-pad up; d-pad down
+Hydraulics	Winch (truck)	X; Z	
+Hydraulics	Blade lift (dozer)	Down; Up	RS y
+Hydraulics	Blade tilt (dozer)	Left; Right; LMB; RMB	-RS x
+Hydraulics	Blade angle (dozer)	E; Q	d-pad left; d-pad right
+Hydraulics	Blade pitch (dozer)	Z; X	d-pad down; d-pad up
+Hydraulics	Boom (excavator)	K; I	RS y
+Hydraulics	Swing (excavator)	D; A	LS x
+Hydraulics	Arm (excavator)	S; W	LS y
+Hydraulics	Bucket (excavator)	J; L; LMB; RMB	-RS x
+Hydraulics	Thumb (excavator)	O; U	B + -LS y
+Hydraulics	Tiltrotator tilt (excavator)	O; U	B + -LS y
+Hydraulics	Tiltrotator turn (excavator)	E; Q	B + LS x
+Hydraulics	Gripper (excavator)	Alt+O; Alt+U	B + RT; B + LT
+Switches	Hitch (loaders, hauler, truck, bandvagn, compactor)	T	B
+Switches	Switch attachment (loaders / excavator)	R	action wheel
+Switches	Warning light	B	action wheel
+Switches	Horn (wheeled machines)	M	d-pad right
+Switches	Horn (dozer / excavator)	M	action wheel
+Switches	Rear hydraulics fully up / down		action wheel
+Switches	Attachment lock	Y	action wheel
+Switches	Arm lock (hooklift)	U	action wheel
+Switches	Detach tiltrotator		action wheel
+Switches	Tailgate lock (hooklift)	N	action wheel
+Switches	Lift axle (hooklift)	H	action wheel
+Switches	Float (loaders)	N	A
+Switches	Vibration (compactor)	N	A
+Switches	Belts (track feeder)	N	A
+Switches	Float (dozer)	N	B
+Switches	Hitch (dozer)	T	action wheel
+Switches	Respawn (every seat)	Backspace	Back
+Grade hold	Hold grade		A
+Grade hold	Hold grade while held (excavator)	Space	
+Grade hold	Tilt lock	H	action wheel
+Grade hold	Hold offset		action wheel
+Grade hold	Grade group	Tab	action wheel
+Grade hold	Hold offset down	,	
+Grade hold	Hold offset up	.	
+Menus	Action wheel pick (fixed)	Enter; LMB	A
+Menus	Action wheel close (fixed)	Esc	B
+Menus	Prompt confirm (fixed)	Enter	A
+Menus	Prompt cancel (fixed)	Esc	B
+Menus	Esc menu	Esc	Start
+Menus	Action wheel		Y
+Menus	Minimap zoom		action wheel
+Menus	Hide or show jobs		action wheel
+Menus	Hide or show HUD		action wheel
+Menus	Expand or minimize controls	F1	
+Menus	Grade grid	G	action wheel
+Menus	Debug dump	F8	
+Menus	Record take	F9	action wheel
+Menus	Let it go	Ö	action wheel
+Menus	Keep it	Ä	action wheel
+On foot	Use	F	X
+On foot	Next action		
+On foot	Walk	W; S	-LS y
+On foot	Strafe	D; A	LS x
+On foot	Jump	Space	A
+On foot	Tool	LMB	B
+On foot	Put the chain away	T	Back
+On foot	Mark height	Up; Down	d-pad up; d-pad down
+On foot	Stick mode	Left; Right	d-pad left; d-pad right
+On foot	Call the bike	Q	action wheel
+On foot	Tool belt		action wheel
+On foot	No tool	1	
+On foot	Tow chain	2	
+On foot	Drill	3	
+On foot	Dynamite	4	
+On foot	Grade sticks	5	
+On foot	Spray can	6	
+On foot	Track flags	7	
+On foot	Camera	8	
+On foot	Swap tool	Tab	LB
+On foot	Respawn	Backspace	action wheel
+On foot	Trailer jack	X; Z	RB; LT
+Photo mode	Raise or lower (fixed)	RMB	LT
+Photo mode	Take photo (fixed)	LMB	A
+Photo mode	Zoom (fixed)	Mouse wheel	d-pad up; d-pad down
+Photo mode	Hide or show all UI (fixed)	H	X
+Photo mode	Freeze (fixed)	F	Back
+Photo mode	Put camera away (fixed)	1	B

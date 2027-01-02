@@ -111,7 +111,7 @@ bool gradeStickToolActive(uintptr_t site){
     __try { return site && field<int>(site,gradeToolOffset)==1; }
     __except(EXCEPTION_EXECUTE_HANDLER){ return false; }
 }
-std::atomic<PlacementPreviewMode> placementPreviewMode{PlacementPreviewMode::crosshair};
+std::atomic<PlacementPreviewMode> placementPreviewMode{PlacementPreviewMode::reverse};
 void cyclePlacementPreview(){
     const auto next=nextPreviewMode(placementPreviewMode.load());
     placementPreviewMode=next;
@@ -217,7 +217,7 @@ void frame(uintptr_t site){
     static StickRadii radii{};
     static RadiiFile radiiFile{};
     static bool radiiLoaded=false;
-    static Press space{}, back{}, placementBack{};
+    static Press space{}, back{}, placementBack{}, placementKey{}, placementJoy{};
     static DWORD backSlot=XUSER_MAX_COUNT;
     static bool visible=true, active=false;
     static bool wasMultiplayer=false;
@@ -235,6 +235,7 @@ void frame(uintptr_t site){
         hideFeatureEnabled=guideSettings.hiding;
         editToggleEnabled=guideSettings.editToggle;
         loadEditPad();
+        loadJoy();
         radii.defaults=guideSettings.defaults;
         radiiLoaded=true;
     }
@@ -252,7 +253,7 @@ void frame(uintptr_t site){
         circleHint=0;
         space={};
         back={};
-        placementBack={};
+        placementBack={}; placementKey={}; placementJoy={};
         resolveDeferredGridAction(0,false,false,false,0);
         backSlot=XUSER_MAX_COUNT;
         if(active) {
@@ -265,8 +266,17 @@ void frame(uintptr_t site){
         publishLabels(nextLabels);
         return;
     }
-    const bool globalPressed=api->KeyPressed(mod,guideBindings[0].setting)!=0;
-    const bool previewPressed=api->KeyPressed(mod,guideBindings[1].setting)!=0;
+    static bool togglePadWasDown=false;
+    DWORD foregroundPid=0; GetWindowThreadProcessId(GetForegroundWindow(),&foregroundPid);
+    if(panel.bindingsTab) refreshJoyRoles(view.savePath.data());
+    const bool captureJoy=panel.bindingsTab && panel.captureBinding>=0 && panel.captureBinding%3==2;
+    const bool playJoy=!panel.open && std::any_of(joyBinding.begin(),joyBinding.end(),[](const auto& x){return !x.empty();});
+    pollJoy(foregroundPid==GetCurrentProcessId() && (captureJoy || playJoy),captureJoy);
+    const WORD toggleButton=togglePadBinding.load();
+    const bool togglePadDown=toggleButton && foregroundPid==GetCurrentProcessId() &&
+        configuredEditPadDown(readPad(XUSER_MAX_COUNT,toggleButton).buttons,toggleButton);
+    const bool globalPressed=api->KeyPressed(mod,guideBindings[0].setting)!=0 || (togglePadDown && !togglePadWasDown) || joyDown(0,true);
+    togglePadWasDown=togglePadDown;
     bool changed=globalPressed && !panel.open;
     if(changed) visible=!visible;
     guidesEnabled=visible;
@@ -293,7 +303,7 @@ void frame(uintptr_t site){
     }
     ReleaseSRWLockShared(&guard);
     if(view.site!=site) {
-        placementBack={};
+        placementBack={}; placementKey={}; placementJoy={};
         resolveDeferredGridAction(0,false,false,false,0);
         editingGroup=8;
         editingId=0;
@@ -367,7 +377,7 @@ void frame(uintptr_t site){
         DWORD foreground=0;
         GetWindowThreadProcessId(GetForegroundWindow(),&foreground);
         unsigned group=0,id=0;
-        const bool gradeTool=visible && foreground==GetCurrentProcessId() &&
+        const bool gradeTool=foreground==GetCurrentProcessId() &&
             gradeStickToolActive(site);
         bool editing=gradeTool && editor(site,group,id);
         if(editing){
@@ -377,7 +387,7 @@ void frame(uintptr_t site){
             });
         }
         if(!editing) group=selectedStickGroup(site);
-        const bool placementMode=gradeTool && !editing && group<8 && !groupHidden(site,group);
+        const bool placementMode=visible && gradeTool && !editing && group<8 && !groupHidden(site,group);
         if(editing && (newSite || editingGroup!=group || editingId!=id)){
             placement[group].touch(id);
             changed=true;
@@ -387,7 +397,8 @@ void frame(uintptr_t site){
         const bool hadPanel=panel.open;
         const DWORD slot=hadPanel ? panel.padSlot : backSlot;
         const WORD editButton=editPadBinding.load();
-        PadInput pad=readPad(slot,editing?editButton:XINPUT_GAMEPAD_BACK);
+        const WORD previewButton=previewPadBinding.load();
+        PadInput pad=readPad(slot,editing?editButton:previewButton);
         panel.updateGuard(site,pad);
         if(hadPanel && (!editing || newSite || savePathChanged || panelSite!=site ||
                         panel.group!=group || panel.id!=id)){
@@ -396,15 +407,16 @@ void frame(uintptr_t site){
             changed=true;
         }
         const ULONGLONG now=GetTickCount64();
-        if(placementMode && !hadPanel && !ImGui::GetIO().WantCaptureKeyboard &&
-           previewPressed){
-            cyclePlacementPreview();
-            changed=true;
-        }
-        const bool backDown=(pad.buttons&XINPUT_GAMEPAD_BACK)!=0;
+        const bool previewEligible=placementMode && !hadPanel && !ImGui::GetIO().WantCaptureKeyboard;
+        const auto keyPreview=placementKey.update(api->KeyHeld(mod,guideBindings[1].setting)!=0,
+            previewEligible,site,group,0,now);
+        const auto joyPreview=placementJoy.update(joyDown(1),previewEligible && joyConnected(1),site,group,0,now);
+        const bool backDown=configuredEditPadDown(pad.buttons,previewButton);
         const bool editDown=configuredEditPadDown(pad.buttons,editButton);
         if((editing?editDown:backDown) && !hadPanel) backSlot=pad.slot;
-        const auto key=space.update(api->KeyHeld(mod,guideBindings[2].setting)!=0,
+        const bool keyboardFallback=(!controllerReady || !editButton || pad.slot==XUSER_MAX_COUNT) && !joyConnected(2) && bindingChip(2).empty();
+        const bool fallbackDown=keyboardFallback && foreground==GetCurrentProcessId() && (GetAsyncKeyState('R')&0x8000);
+        const auto key=space.update(api->KeyHeld(mod,guideBindings[2].setting)!=0 || joyDown(2) || fallbackDown,
             editing && !hadPanel && !ImGui::GetIO().WantCaptureKeyboard,site,group,id,now);
         const bool disconnected=backSlot<XUSER_MAX_COUNT && pad.slot==XUSER_MAX_COUNT;
         const auto button=back.update(editDown,editing && !hadPanel && controllerReady &&
@@ -412,10 +424,10 @@ void frame(uintptr_t site){
         const auto placementButton=placementBack.update(backDown,
             placementMode && !hadPanel && controllerReady && !disconnected &&
             !ImGui::GetIO().WantCaptureKeyboard,site,group,0,now);
-        resolveDeferredGridAction(site,placementMode && !disconnected && !hadPanel,backDown,
+        resolveDeferredGridAction(site,placementMode && previewButton==XINPUT_GAMEPAD_BACK && !disconnected && !hadPanel,backDown,
                                   placementButton==Gesture::hold,now);
         if(!(editing?editDown:backDown)) backSlot=XUSER_MAX_COUNT;
-        if(placementButton==Gesture::hold){
+        if(placementButton==Gesture::hold || keyPreview==Gesture::hold || joyPreview==Gesture::hold){
             cyclePlacementPreview();
             changed=true;
         }

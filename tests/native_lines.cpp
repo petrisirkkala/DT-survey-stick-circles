@@ -190,8 +190,23 @@ int main(){
     assert(!parseRadius("nan",cm) && !parseRadius("51",cm));
     assert(parseRadius("0",cm) && cm==0);
     assert(std::string(guideBindings[2].initial)=="R");
+    assert(RadiusPanel::moveBindingFocus(8,0,1,true)==9);
+    assert(RadiusPanel::moveBindingFocus(0,0,-1,true)==26);
+    assert(RadiusPanel::moveBindingFocus(8,0,1,false)==0);
+    assert(RadiusPanel::moveBindingFocus(2,1,0,false)==11);
     assert(parseEditPad("A")==XINPUT_GAMEPAD_A && parseEditPad("Back")==XINPUT_GAMEPAD_BACK);
     assert(parseEditPad("unknown")==XINPUT_GAMEPAD_A);
+    std::istringstream roleSource("[[joystick]]\nmodel = \"VID_06A3&PID_0255\"\npath = \"ABC\"\nkind = \"right stick\"\n");
+    gameJoyRoles=readJoyRoles(roleSource);
+    assert(gameJoyRoles.size()==1 && gameJoyRoles[0].name=="right");
+    JoyDevice roleDevice{}; roleDevice.path="abc";
+    assert(roleForJoystick(roleDevice)=="right");
+    gameJoyRoles.clear();
+    std::string_view jid; unsigned jb=0;
+    assert(decodeJoy("0123456789abcdef0123456789abcdef:23",jid,jb)&&jb==23);
+    assert(!decodeJoy("0123456789abcdef0123456789abcdef:128",jid,jb));
+    assert(parseEditPad("none")==0 && parseEditPad("Y")==XINPUT_GAMEPAD_Y);
+    assert(!canRemoveBinding(2,false) && canRemoveBinding(2,true) && canRemoveBinding(1,false));
     assert(configuredEditPadDown(XINPUT_GAMEPAD_A,XINPUT_GAMEPAD_A));
     assert(!configuredEditPadDown(XINPUT_GAMEPAD_BACK,XINPUT_GAMEPAD_A));
     assert(configuredEditPadDown(XINPUT_GAMEPAD_BACK,XINPUT_GAMEPAD_BACK));
@@ -200,6 +215,12 @@ int main(){
     assert(keyBindingFor(ImGuiKey_C,true,true,false).value=="Ctrl+Alt+C");
     assert(keyBindingFor(ImGuiKey_F12,false,false,true).chip=="Shift+F12");
     assert(keyBindingFor(ImGuiKey_Escape,false,false,false).value.empty());
+    assert(sharedBindingWarning(0,{"R","R","Caps"}).find("Stick preview")!=std::string::npos);
+    assert(sharedBindingWarning(1,{"Ctrl+Alt+C","R","R"}).find("different mode")!=std::string::npos);
+    assert(sharedBindingWarning(0,{"","R","R"}).empty());
+    assert(stagingDefaultUse("R") && std::string(stagingDefaultUse("R")).find("Switch attachment")!=std::string::npos);
+    assert(!stagingDefaultUse("Ctrl+Alt+C"));
+
     assert(adjustment==5 && stepRadius(15,-1)==10 && stepRadius(0,1)==5);
     assert(stepRadius(5,-1)==0 && stepRadius(20,1)==25 && stepRadius(25,-1)==20);
     assert(stepRadius(23,1)==25 && stepRadius(23,-1)==20 && stepRadius(5000,1)==5000);
@@ -210,6 +231,45 @@ int main(){
     fake.Session=[](int*){return multiplayer;};
     fake.Log=[](const char*,const char*,...){};
     api=&fake;
+    // Draw the real binding table for defaults and modified bindings.
+    // The disabled/style stacks must balance, even when reset is hidden.
+    fake.Setting=[](const char*,const char* name,char* out,int n){
+        for(const auto& item:guideBindings) if(!std::strcmp(item.setting,name)){
+            std::snprintf(out,size_t(n),"%s",item.initial); return 1;
+        }
+        return 0;
+    };
+    fake.KeyName=[](const char*,const char* name,char* out,int n){
+        for(const auto& item:guideBindings) if(!std::strcmp(item.setting,name)){
+            std::snprintf(out,size_t(n),"%s",item.initial); return 1;
+        }
+        return 0;
+    };
+    {
+        auto* ctx=ImGui::CreateContext();
+        auto& io=ImGui::GetIO(); io.IniFilename=nullptr; io.DisplaySize=ImVec2(1920,1080); io.DeltaTime=1.0f/60;
+        unsigned char* pixels=nullptr; int width=0,height=0;
+        io.Fonts->GetTexDataAsRGBA32(&pixels,&width,&height);
+        io.Fonts->SetTexID(1);
+        RadiusPanel menu; menu.openBindings();
+        for(unsigned pass=0;pass<3;++pass){
+            if(pass==1) editPadBinding=XINPUT_GAMEPAD_BACK;
+            if(pass==2) joyBinding[0]="0123456789abcdef0123456789abcdef:23";
+            ImGui::NewFrame();
+            const auto disabled=ctx->DisabledStackSize;
+            menu.drawBindings(0,0,0,false,false);
+            assert(ctx->DisabledStackSize==disabled);
+            ImGui::Render();
+        }
+        editPadBinding=defaultEditPad; joyBinding[0].clear();
+        ImGui::DestroyContext(ctx);
+    }
+
+    nativeInputOriginals[0]=reinterpret_cast<void*>(+[](uintptr_t,uintptr_t,uint8_t,uint8_t,uintptr_t,int){return .75f;});
+    nativeInputGateReady=true;
+    panelSite=0; assert(modalInputValue<0>(0,0,0,0,0,0)==.75f);
+    panelSite=testSite; assert(modalInputValue<0>(0,0,0,0,0,0)==0.f);
+    panelSite=0; nativeInputGateReady=false;
     visibilityHooks=true;
     selectVisibilitySite(testSite);
     visibilityReady=true;
@@ -332,6 +392,15 @@ int main(){
     std::vector<Line> previewLines;
     addDynamicPlacementGuides(previewLines,g,40,300,defaultRadii,0,99.453,150.0,2.27);
     assert(!previewLines.empty());
+    Press previewGesture{};
+    assert(previewGesture.update(true,true,1,0,0,1000)==Gesture::none);
+    assert(previewGesture.update(false,true,1,0,0,1100)==Gesture::tap);
+    assert(previewGesture.update(true,true,1,0,0,1200)==Gesture::none);
+    assert(previewGesture.update(true,true,1,0,0,1699)==Gesture::none);
+    assert(previewGesture.update(true,true,1,0,0,1700)==Gesture::hold);
+    assert(previewGesture.update(true,true,1,0,0,2200)==Gesture::none);
+    assert(previewGesture.update(false,true,1,0,0,2300)==Gesture::none);
+    assert(placementPreviewMode.load()==PlacementPreviewMode::reverse);
     assert(nextPreviewMode(PlacementPreviewMode::off)==PlacementPreviewMode::crosshair);
     assert(nextPreviewMode(PlacementPreviewMode::crosshair)==PlacementPreviewMode::segment);
     assert(nextPreviewMode(PlacementPreviewMode::segment)==PlacementPreviewMode::reverse);
@@ -693,12 +762,15 @@ int main(){
     g.length=1;
     g.mesh[0]={{0,1,2}};
     addGroup(ready.lines,g,select);
-    assert(ready.lines.size()==circleSteps/2);
-    for(auto& line:ready.lines){
-        assert(line.start.x>=g.rows[0].x && line.start.z>=g.rows[0].z);
+    assert(ready.lines.size()==2*circleSteps);
+    bool outsideX=false,outsideZ=false;
+    for(const auto& line:ready.lines){
+        outsideX|=line.start.x<g.rows[0].x;
+        outsideZ|=line.start.z<g.rows[0].z;
     }
+    assert(outsideX && outsideZ);
     drawGrade(testSite);
-    assert(buffer.size==29+circleSteps/2);
+    assert(buffer.size==29+2*circleSteps);
     freeLines(buffer.data,32);
     buffer={};
     Storage fail{[](size_t,size_t)->void*{return nullptr;},freeLines};

@@ -103,12 +103,15 @@ inline bool Title(const char* title, const char* closeTip = nullptr) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImVec2 wp = ImGui::GetWindowPos(), ws = ImGui::GetWindowSize();
     ImGui::Dummy(ImVec2(0, 4 * k));
+    const ImVec2 titleTop=ImGui::GetCursorScreenPos();
     { Font f(fBlack, kTitle); ImGui::TextUnformatted(title); }
     bool closed = false;
     {
         ImVec2 back = ImGui::GetCursorScreenPos();
         float c = 22 * k;
-        ImVec2 a(wp.x + ws.x - ImGui::GetStyle().WindowPadding.x - c, wp.y + ImGui::GetStyle().WindowPadding.y + 8 * k);
+        const ImVec2 clipMin=dl->GetClipRectMin(), clipMax=dl->GetClipRectMax();
+        ImVec2 a(ImMin(wp.x + ws.x - ImGui::GetStyle().WindowPadding.x - c, clipMax.x-c-2*k),
+                 ImMax(titleTop.y, clipMin.y+2*k));
         ImGui::SetCursorScreenPos(a);
         closed = ImGui::InvisibleButton("##close", ImVec2(c, c));
         bool hov = ImGui::IsItemHovered();

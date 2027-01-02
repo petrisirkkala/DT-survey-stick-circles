@@ -23,9 +23,19 @@ default = "R"
 help = "Tap to toggle circles, hold to adjust radii"
 
 [[setting]]
+name = "toggle controller button"
+default = "none"
+help = "Gamepad button for show or hide all guides"
+
+[[setting]]
+name = "preview controller button"
+default = "Back"
+help = "Hold this button to cycle preview"
+
+[[setting]]
 name = "edit controller button"
 default = "A"
-help = "Edit stick circles: A or Back (tap / hold)"
+help = "Edit stick circles: Gamepad button (tap / hold)"
 
 [[setting]]
 name = "radii cm"
@@ -45,3 +55,19 @@ help = "Local bit mask of hidden stick groups in multiplayer"
 
 
 
+
+
+[[setting]]
+name = "toggle joystick button"
+default = "none"
+help = "DirectInput joystick button for toggle"
+
+[[setting]]
+name = "preview joystick button"
+default = "none"
+help = "DirectInput joystick button for preview"
+
+[[setting]]
+name = "edit joystick button"
+default = "none"
+help = "DirectInput joystick button for edit"

@@ -2,28 +2,79 @@
 // The loader owns the persisted keyboard bindings and parses the key names.
 struct Binding {const char* setting; const char* label; const char* initial;};
 constexpr std::array<Binding,3> guideBindings{{
-    {"toggle","Show / hide all distance guides","Ctrl+Alt+C"},
-    {"preview key","Toggle placement preview","CapsLock"},
-    {"edit key","Toggle circles / adjust radii (hold)","R"}
+    {"toggle","All distance guides (show/hide)","Ctrl+Alt+C"},
+    {"preview key","Stick preview (toggle)","CapsLock"},
+    {"edit key","Circles (toggle) / Adjust radii (hold)","R"}
 }};
-// A is Jump and is unused during stick editing; Back remains a legacy option.
-constexpr char editPadSetting[]="edit controller button";
+// Keep legacy edit setting names and defaults. Each action can have its own pad button.
+constexpr std::array<const char*,3> padSettings{"toggle controller button","preview controller button","edit controller button"};
+constexpr std::array<WORD,3> padDefaults{0,XINPUT_GAMEPAD_BACK,XINPUT_GAMEPAD_A};
 constexpr WORD defaultEditPad=XINPUT_GAMEPAD_A;
-std::atomic<WORD> editPadBinding{defaultEditPad};
-constexpr WORD parseEditPad(const std::string_view value){
-    return value=="Back" ? XINPUT_GAMEPAD_BACK : defaultEditPad;
+std::atomic<WORD> editPadBinding{defaultEditPad}, previewPadBinding{XINPUT_GAMEPAD_BACK}, togglePadBinding{0};
+struct PadButton { WORD bit; const char* name; };
+constexpr PadButton padButtons[]{
+    {XINPUT_GAMEPAD_A,"A"},{XINPUT_GAMEPAD_B,"B"},{XINPUT_GAMEPAD_X,"X"},{XINPUT_GAMEPAD_Y,"Y"},
+    {XINPUT_GAMEPAD_BACK,"Back"},{XINPUT_GAMEPAD_START,"Start"},
+    {XINPUT_GAMEPAD_LEFT_SHOULDER,"LB"},{XINPUT_GAMEPAD_RIGHT_SHOULDER,"RB"},
+    {XINPUT_GAMEPAD_LEFT_THUMB,"LS click"},{XINPUT_GAMEPAD_RIGHT_THUMB,"RS click"},
+    {XINPUT_GAMEPAD_DPAD_UP,"D-pad up"},{XINPUT_GAMEPAD_DPAD_DOWN,"D-pad down"},
+    {XINPUT_GAMEPAD_DPAD_LEFT,"D-pad left"},{XINPUT_GAMEPAD_DPAD_RIGHT,"D-pad right"}
+};
+constexpr WORD parsePad(std::string_view value,WORD fallback){
+    if(value=="none") return 0;
+    for(const auto& item:padButtons) if(value==item.name) return item.bit;
+    return fallback;
 }
-constexpr const char* editPadName(WORD button){return button==XINPUT_GAMEPAD_BACK?"Back":"A";}
+constexpr WORD parseEditPad(std::string_view value){return parsePad(value,defaultEditPad);}
+constexpr const char* editPadName(WORD button){
+    for(const auto& item:padButtons) if(button==item.bit) return item.name;
+    return "none";
+}
 constexpr bool configuredEditPadDown(WORD buttons,WORD binding){return (buttons&binding)!=0;}
+std::atomic<WORD>& padSetting(unsigned i){return i==0?togglePadBinding:i==1?previewPadBinding:editPadBinding;}
 void loadEditPad(){
-    char value[24]{};
-    api->Setting(mod,editPadSetting,value,sizeof value);
-    editPadBinding=parseEditPad(value);
+    for(unsigned i=0;i<3;++i){
+        char value[24]{};
+        api->Setting(mod,padSettings[i],value,sizeof value);
+        padSetting(i)=parsePad(value,padDefaults[i]);
+    }
 }
-bool saveEditPad(WORD button){
-    if(!api->SetSetting(mod,editPadSetting,editPadName(button))) return false;
-    editPadBinding=button;
+bool savePad(unsigned i,WORD button){
+    if(!api->SetSetting(mod,padSettings[i],editPadName(button))) return false;
+    padSetting(i)=button;
     return true;
+}
+bool saveEditPad(WORD button){return savePad(2,button);}
+constexpr bool canRemoveBinding(unsigned row,bool otherRoute){return row!=2 || otherRoute;}
+std::string padBindingWarning(unsigned index){
+    const WORD button=padSetting(index);
+    if(!button) return {};
+    std::string warning;
+    for(unsigned i=0;i<3;++i) if(i!=index && padSetting(i)==button){
+        if(!warning.empty()) warning+="; ";
+        warning+=guideBindings[i].label;
+        if(i && index) warning+=" (different mode)";
+    }
+    if(!warning.empty()) warning="Also used by mod: "+warning;
+    if(api && api->game_id && !std::strcmp(api->game_id,"d92831bb5c11")){
+        const char* uses=nullptr;
+        switch(button){
+            case XINPUT_GAMEPAD_A: uses="Jump; confirm; vehicle controls"; break;
+            case XINPUT_GAMEPAD_B: uses="Tool; cancel; vehicle controls"; break;
+            case XINPUT_GAMEPAD_X: uses="Use; photo UI"; break;
+            case XINPUT_GAMEPAD_Y: uses="Action wheel"; break;
+            case XINPUT_GAMEPAD_BACK: uses="Grade grid; respawn; put chain away"; break;
+            case XINPUT_GAMEPAD_LEFT_THUMB: uses="Look behind"; break;
+            case XINPUT_GAMEPAD_RIGHT_THUMB: uses="Change view"; break;
+            case XINPUT_GAMEPAD_LEFT_SHOULDER: uses="Next group / swap tool; camera stick; hydraulics"; break;
+            case XINPUT_GAMEPAD_RIGHT_SHOULDER: uses="Right track; trailer jack"; break;
+            case XINPUT_GAMEPAD_START: uses="Esc menu"; break;
+            case XINPUT_GAMEPAD_DPAD_UP: case XINPUT_GAMEPAD_DPAD_DOWN:
+            case XINPUT_GAMEPAD_DPAD_LEFT: case XINPUT_GAMEPAD_DPAD_RIGHT: uses="Camera, movement and vehicle controls"; break;
+        }
+        if(uses){if(!warning.empty()) warning+=". "; warning+="Game default: "; warning+=uses;}
+    }
+    return warning;
 }
 struct CapturedKey {std::string value, chip;};
 CapturedKey keyBindingFor(ImGuiKey key,bool ctrl,bool alt,bool shift){
@@ -72,9 +123,28 @@ std::string bindingChip(unsigned index){
     api->KeyName(mod,guideBindings[index].setting,text,sizeof text);
     return text;
 }
-bool bindingConflict(unsigned index,const std::string& chip){
-    // Preview and edit act in disjoint situations, so they may share a key.
-    for(unsigned other=0;other<guideBindings.size();++other)
-        if(other!=index && (index==0 || other==0) && bindingChip(other)==chip) return true;
-    return false;
+#include "game_default_keys.h"
+std::string sharedBindingWarning(unsigned index,const std::array<std::string,3>& chips){
+    if(index>=chips.size() || chips[index].empty()) return {};
+    std::string warning;
+    for(unsigned other=0;other<chips.size();++other){
+        if(other==index || chips[other]!=chips[index]) continue;
+        if(!warning.empty()) warning+="; ";
+        warning+=guideBindings[other].label;
+        if(index!=0 && other!=0) warning+=" (different mode)";
+    }
+    return warning;
 }
+std::string bindingWarning(unsigned index,const std::array<std::string,3>& chips){
+    std::string warning=sharedBindingWarning(index,chips);
+    if(!warning.empty()) warning="Also used by mod: "+warning;
+    if(api && api->game_id && !std::strcmp(api->game_id,"d92831bb5c11")){
+        if(const auto* actions=stagingDefaultUse(chips[index])){
+            if(!warning.empty()) warning+=". ";
+            warning+="Game default: "; warning+=actions;
+        }
+    }
+    return warning;
+}
+
+#include "joystick_buttons.h"

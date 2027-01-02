@@ -17,6 +17,10 @@
 #include <unordered_set>
 #include "modloader.h"
 #include <Xinput.h>
+#define DIRECTINPUT_VERSION 0x0800
+#include <dinput.h>
+#pragma comment(lib,"dinput8.lib")
+#pragma comment(lib,"dxguid.lib")
 #pragma comment(lib,"xinput.lib")
 
 namespace {
@@ -173,6 +177,8 @@ BOOL WINAPI DllMain(HINSTANCE,DWORD reason,LPVOID) {
            api->Subscribe(mod,ML_FRAME,reinterpret_cast<void*>(&frame))) {
             if(installNative()){
                 controllerReady=installController();
+                const bool inputGate=installNativeInputGate(std::make_index_sequence<nativeInputCalls.size()>{});
+                api->Log(mod,"Modal game input gate %s",inputGate?"enabled":"unavailable");
                 editToggleReady=controllerReady && installEditToggle();
                 const bool controlHints=installControlHints();
                 const bool ghostProbe=installGhostProbe();
