@@ -209,6 +209,9 @@ void frame(uintptr_t site){
     static std::array<PlacementFocus,8> placement{};
     static unsigned editingGroup=8, editingId=0;
     static Batch next{};
+    static std::array<std::array<int,2>,limit> circleDetail{};
+    static ULONGLONG detailAt=0;
+    static float viewportHeight=1080;
     static std::vector<Line> nextLabels{};
     static RadiusPanel panel{};
     static StickRadii radii{};
@@ -372,6 +375,7 @@ void frame(uintptr_t site){
     MLImGui ui{};
     if(api->ImGui(&ui) && ui.context) {
         paper::Begin(ui);
+        viewportHeight=ImGui::GetIO().DisplaySize.y;
         DWORD foreground=0;
         GetWindowThreadProcessId(GetForegroundWindow(),&foreground);
         unsigned group=0,id=0;
@@ -503,6 +507,26 @@ void frame(uintptr_t site){
     if(!terrainSampled) terrainPlane.reset();
     applyGuideSettings(nextLabels,guideSettings,true);
     publishLabels(nextLabels);
+    // Rebuild saved circles only on geometry/options changes or a quantised
+    // level-of-detail transition; the live rulers retain full accuracy.
+    const auto now=GetTickCount64();
+    if(visible && selectedGroup<std::size(view.groups) && (changed || (gradeStickToolActive(site) && now>=detailAt))){
+        detailAt=now+120;
+        Camera camera{};
+        const bool haveCamera=readCamera(site,camera);
+        const auto& group=view.groups[selectedGroup];
+        for(unsigned i=0;i<group.count;++i){
+            const auto& row=group.rows[i];
+            const auto rr=displayedRadii(radii,panel,selectedGroup,row.id,radii.visible(selectedGroup,row.id));
+            std::array<int,2> detail{};
+            if(rr){
+                const double distance=haveCamera?std::hypot(row.x-camera.x,row.mark-camera.y,row.z-camera.z):0;
+                for(size_t ring=0;ring<2;++ring)
+                    detail[ring]=haveCamera?savedCircleDetail((*rr)[ring],distance,viewportHeight,camera.fov,circleDetail[i][ring]):circleSteps;
+            }
+            if(detail!=circleDetail[i]){circleDetail[i]=detail;changed=true;}
+        }
+    }
     if(!changed) return;
     next.site=site;
     next.revision=view.revision;
@@ -510,9 +534,11 @@ void frame(uintptr_t site){
     next.lines.clear();
     if(visible && selectedGroup<std::size(view.groups)) {
         const auto& group=view.groups[selectedGroup];
-        addGroup(next.lines,group,[&](unsigned id){
-            return displayedRadii(radii,panel,selectedGroup,id,radii.visible(selectedGroup,id));
-        });
+        for(unsigned i=0;i<group.count;++i){
+            const auto& row=group.rows[i];
+            if(const auto rr=displayedRadii(radii,panel,selectedGroup,row.id,radii.visible(selectedGroup,row.id)))
+                addArc(next.lines,row,0,turn,*rr,circleDetail[i]);
+        }
     }
     applyGuideSettings(next.lines,guideSettings,false);
     publish(next);

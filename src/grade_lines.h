@@ -63,12 +63,30 @@ inline Colour ringColour(size_t ring) {
     return ring==0 ? Colour{1.f,.46f,.10f,1.f} : Colour{1.f,.83f,.18f,1.f};
 }
 
-inline void addArc(std::vector<Line>& out,const Row& center,double start,double span,const Radii& radii) {
+// Bound polygon sagitta in screen pixels, with quantised detail and hysteresis.
+inline int savedCircleDetail(int radiusCm,double distance,double viewportHeight,double verticalFov,int previous=0){
+    if(radiusCm<=0) return 0;
+    if(!std::isfinite(distance) || !(viewportHeight>0) || !(verticalFov>10 && verticalFov<150)) return circleSteps;
+    const double r=radiusCm*.01;
+    const double f=viewportHeight/(2*std::tan(verticalFov*std::numbers::pi/360));
+    const double pixels=r*f/std::max(.05,distance-r);
+    constexpr int levels[]{12,24,48,96};
+    int desired=circleSteps;
+    for(int n:levels){
+        const double error=pixels*(1-std::cos(std::numbers::pi/n));
+        if(error<=.75){desired=n;break;}
+    }
+    if(previous>desired && previous<=circleSteps &&
+       pixels*(1-std::cos(std::numbers::pi/desired))>.60) return previous;
+    return desired;
+}
+inline void addArc(std::vector<Line>& out,const Row& center,double start,double span,const Radii& radii,
+                   std::array<int,2> lod={circleSteps,circleSteps}) {
     if(std::abs(span)<1e-8) return;
-    const int steps=int(std::ceil(std::abs(span)*circleSteps/turn));
     for(size_t ring=0;ring<radii.size();++ring) {
         const double radius=radii[ring]/100.0;
         if(radius<=0 || (ring==1 && radii[0]==radii[1])) continue;
+        const int steps=std::max(1,int(std::ceil(std::abs(span)*std::clamp(lod[ring],1,circleSteps)/turn)));
         const Colour color=ringColour(ring);
         auto point=[&](double angle){
             double z=center.z+radius*std::sin(angle);
