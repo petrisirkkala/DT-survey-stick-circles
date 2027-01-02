@@ -156,6 +156,21 @@ bool guideCheckbox(const char* label,bool* value){
     dl->AddText(ImVec2(a.x+side+gap,pos.y+(h-text.y)*.5f),paper::kInk,label,end);
     return clicked;
 }
+// The game's text scaling is independent of the loader's paper scale.
+float guideRadiusFieldWidth(){
+    const auto& style=ImGui::GetStyle();
+    return std::max(80*paper::S(),ImGui::CalcTextSize("50.00").x+2*style.FramePadding.x+4*paper::S());
+}
+float guidePanelWidth(bool settings){
+    const auto& style=ImGui::GetStyle();
+    const float k=paper::S();
+    const char* radius=settings?"Default ring 2 radius (m)":"Ring 2 radius (m)";
+    const char* check=settings?"Interact toggles stick editing":"Apply to all sticks of this colour";
+    const float row=ImGui::CalcTextSize(radius).x+style.ItemSpacing.x+guideRadiusFieldWidth();
+    const float checkbox=29*k+ImGui::CalcTextSize(check).x;
+    const float desired=std::max(360*k,std::max(row,checkbox)+2*style.WindowPadding.x+8*k);
+    return std::min(desired,std::max(1.0f,ImGui::GetIO().DisplaySize.x-48*k));
+}
 void drawPanelFocus(ImDrawList* draw,ImVec2 a,ImVec2 b){
     const float margin=3*paper::S();
     const auto pos=ImGui::GetWindowPos(), size=ImGui::GetWindowSize();
@@ -552,7 +567,7 @@ struct RadiusPanel {
         if(escape || (pressed&XINPUT_GAMEPAD_B)){closeSettings(); return false;}
         if(settingsFocus==0 && horizontal<0){closeSettings(); return false;}
         ImGui::SetNextWindowPos(ImVec2(24*paper::S(),88*paper::S()),ImGuiCond_Always);
-        ImGui::SetNextWindowSize(ImVec2(360*paper::S(),0));
+        ImGui::SetNextWindowSize(ImVec2(guidePanelWidth(true),0));
         ImGui::SetNextWindowFocus();
         bool changed=false;
         if(ImGui::Begin("Distance guides",nullptr,ImGuiWindowFlags_AlwaysAutoResize |
@@ -575,9 +590,15 @@ struct RadiusPanel {
             for(unsigned i=0;i<2;++i){
                 const int row=4+int(i);
                 ImGui::PushID(int(i));
-                ImGui::TextUnformatted(i==0?"Default ring 1 radius (m)":"Default ring 2 radius (m)");
-                ImGui::SameLine();
-                ImGui::SetNextItemWidth(80*paper::S());
+                const char* label=i==0?"Default ring 1 radius (m)":"Default ring 2 radius (m)";
+                const float available=ImGui::GetContentRegionAvail().x, inputWidth=guideRadiusFieldWidth();
+                const float fieldX=ImGui::GetCursorPosX()+available-inputWidth;
+                ImGui::TextUnformatted(label);
+                if(ImGui::CalcTextSize(label).x+ImGui::GetStyle().ItemSpacing.x+inputWidth<=available){
+                    ImGui::SameLine(0,0);
+                    ImGui::SetCursorPosX(fieldX);
+                }
+                ImGui::SetNextItemWidth(std::min(inputWidth,available));
                 if(settingsFocus==row && horizontal && !wasTyping){
                     settingsDraft.defaults[i]=stepRadius(settingsDraft.defaults[i],horizontal);
                     formatDefault(i);
@@ -639,7 +660,7 @@ struct RadiusPanel {
             int value=0;
             const bool firstValid=parseRadius(defaultFields[0],value);
             const bool secondValid=parseRadius(defaultFields[1],value);
-            if(!firstValid || !secondValid) ImGui::TextUnformatted("Enter 0 (off) or 0.05 to 50.00 m.");
+            if(!firstValid || !secondValid) ImGui::TextWrapped("Enter 0 (off) or 0.05 to 50.00 m.");
             if(activateGuideSettings(settingsDraft,radii)){
                 // Live rendering, with a quiet period before writing the INI.
                 settingsPending=true;
@@ -743,7 +764,7 @@ struct RadiusPanel {
         if(activate && focus==PanelItem::group) applyToGroup=!applyToGroup;
         bool closing=(pressed&XINPUT_GAMEPAD_B)!=0 || escape;
         ImGui::SetNextWindowPos(ImVec2(24*paper::S(),88*paper::S()),ImGuiCond_Always);
-        ImGui::SetNextWindowSize(ImVec2(360*paper::S(),0));
+        ImGui::SetNextWindowSize(ImVec2(guidePanelWidth(false),0));
         ImGui::SetNextWindowFocus();
         if(ImGui::Begin("Distance guides",nullptr,ImGuiWindowFlags_AlwaysAutoResize |
                         ImGuiWindowFlags_NoNavInputs | ImGuiWindowFlags_NoSavedSettings |
@@ -764,7 +785,7 @@ struct RadiusPanel {
             for(unsigned i=0;i<draft.size();++i){
                 ImGui::PushID(int(i));
                 ImGui::BeginGroup();
-                const float scale=paper::S(), inputWidth=77*scale;
+                const float scale=paper::S(), inputWidth=guideRadiusFieldWidth();
                 const float fieldX=ImGui::GetCursorPosX()+ImGui::GetContentRegionAvail().x-inputWidth;
                 ImGui::AlignTextToFramePadding();
                 ImGui::TextUnformatted(i==0?"Ring 1 radius (m)":"Ring 2 radius (m)");
@@ -798,7 +819,7 @@ struct RadiusPanel {
                 drawPanelFocus(ImGui::GetWindowDrawList(),ImGui::GetItemRectMin(),ImGui::GetItemRectMax());
             Radii values{};
             const bool valid=parseRadius(fields[0],values[0]) && parseRadius(fields[1],values[1]);
-            if(!valid) ImGui::TextUnformatted("Enter 0 (off) or 0.05 to 50.00 m.");
+            if(!valid) ImGui::TextWrapped("Enter 0 (off) or 0.05 to 50.00 m.");
             if(before!=draft){
                 singlePending=true;
                 singleSaveAt=now+250;
