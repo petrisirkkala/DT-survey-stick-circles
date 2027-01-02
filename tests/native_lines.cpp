@@ -362,6 +362,17 @@ int main(){
         if(id==40) return defaultRadii;
         return {};
     };
+    assert(savedCircleDetail(0,20,1440,60)==0);
+    assert(savedCircleDetail(5,20,1440,60)==12);
+    assert(savedCircleDetail(300,2,1440,60)==96);
+    assert(savedCircleDetail(300,200,1440,60)==12);
+    {
+        std::vector<Line> lod;
+        addArc(lod,g.rows[0],0,turn,Radii{150,300},{12,24});
+        assert(lod.size()==36);
+        assert(lod[11].end.x==lod[0].start.x && lod[11].end.z==lod[0].start.z);
+        assert(lod[35].end.x==lod[12].start.x && lod[35].end.z==lod[12].start.z);
+    }
     addGroup(ready.lines,g,select);
     assert(ready.lines.size()==2*circleSteps);
     for(int ring=0;ring<2;ring++){
